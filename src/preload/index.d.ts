@@ -10,7 +10,9 @@ export interface ElectronAPI {
   setQuickInputPin: (pinned: boolean) => Promise<void>
   getLaunchAtLogin: () => Promise<boolean>
   setLaunchAtLogin: (enabled: boolean) => Promise<boolean>
-  openSettingsWindow: () => Promise<void>
+  openSettingsWindow: (subPath?: string) => Promise<void>
+  onNavigateTo: (callback: (path: string) => void) => () => void
+  openLoginWindow: () => Promise<void>
   openHistoryWindow: () => Promise<void>
   quitApp: () => Promise<void>
   minimizeSettingsWindow: () => Promise<void>
@@ -34,6 +36,7 @@ export interface ElectronAPI {
     delete: (key: string) => Promise<boolean>
     onUpdate: (callback: (key: string) => void) => () => void
   }
+  onDeepLink: (callback: (url: string) => void) => () => void
   sendNotification: (title: string, body: string) => void
 }
 

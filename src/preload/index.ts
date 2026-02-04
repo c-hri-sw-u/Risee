@@ -21,7 +21,13 @@ try {
     setQuickInputPin: (pinned: boolean) => ipcRenderer.invoke('quick-input-set-pin', pinned),
     getLaunchAtLogin: () => ipcRenderer.invoke('get-launch-at-login'),
     setLaunchAtLogin: (enabled: boolean) => ipcRenderer.invoke('set-launch-at-login', enabled),
-    openSettingsWindow: () => ipcRenderer.invoke('open-settings-window'),
+    openSettingsWindow: (subPath?: string) => ipcRenderer.invoke('open-settings-window', subPath),
+    onNavigateTo: (callback: (path: string) => void) => {
+      const listener = (_: any, path: string) => callback(path)
+      ipcRenderer.on('navigate-to', listener)
+      return () => ipcRenderer.off('navigate-to', listener)
+    },
+    openLoginWindow: () => ipcRenderer.invoke('open-login-window'),
     openHistoryWindow: () => ipcRenderer.invoke('open-history-window'),
     quitApp: () => ipcRenderer.invoke('quit-app'),
     minimizeSettingsWindow: () => ipcRenderer.invoke('settings-window-minimize'),
@@ -46,8 +52,14 @@ try {
       onUpdate: (callback: (key: string) => void) => {
         const listener = (_: any, key: string) => callback(key)
         ipcRenderer.on('store-updated', listener)
+        ipcRenderer.on('store-updated', listener)
         return () => ipcRenderer.off('store-updated', listener)
       }
+    },
+    onDeepLink: (callback: (url: string) => void) => {
+      const listener = (_event: any, url: string) => callback(url)
+      ipcRenderer.on('deep-link', listener)
+      return () => ipcRenderer.off('deep-link', listener)
     },
     sendNotification: (title: string, body: string) => {
       new Notification(title, { body })

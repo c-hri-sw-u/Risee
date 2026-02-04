@@ -10,10 +10,18 @@ import { CalendarStrip } from '../components/CalendarStrip'
 import icon from '../assets/icon.png'
 
 
+import { Process } from '../types/process'
+
+
 interface MasonryLayoutProps {
   entries: HistoryEntry[]
   contextMenu: { visible: boolean; entryId: string | null }
   handleContextMenu: (e: React.MouseEvent, entryId: string) => void
+  isTrashMode?: boolean
+  processes: Process[]
+  editingId: string | null
+  onEditSave: (id: string, newInput: string, newOutput: string) => void
+  onEditCancel: () => void
 }
 
 function CopyButton({ text }: { text: string }): ReactElement {
@@ -38,9 +46,167 @@ function CopyButton({ text }: { text: string }): ReactElement {
   )
 }
 
-function MasonryLayout({ entries, contextMenu, handleContextMenu }: MasonryLayoutProps): ReactElement {
-  const [numColumns, setNumColumns] = useState(3)
+interface HistoryEntryItemProps {
+  entry: HistoryEntry
+  contextMenu: { visible: boolean; entryId: string | null }
+  handleContextMenu: (e: React.MouseEvent, entryId: string) => void
+  isTrashMode?: boolean
+  processes: Process[]
+  editingId: string | null
+  onEditSave: (id: string, newInput: string, newOutput: string) => void
+  onEditCancel: () => void
+}
+
+function HistoryEntryItem({
+  entry,
+  contextMenu,
+  handleContextMenu,
+  isTrashMode,
+  processes,
+  editingId,
+  onEditSave,
+  onEditCancel
+}: HistoryEntryItemProps): ReactElement {
   const { handlePlayTts } = useTts()
+  const isContextMenuActive = contextMenu.visible && contextMenu.entryId === entry.id
+  const isEditing = editingId === entry.id
+  const [editForm, setEditForm] = useState({ input: '', output: '' })
+
+  useEffect(() => {
+    if (isEditing) {
+      setEditForm({ input: entry.input, output: entry.output })
+    }
+  }, [isEditing, entry.input, entry.output])
+
+  const onPlayTts = (e: React.MouseEvent, text: string, language: string | undefined) => {
+    e.stopPropagation()
+    handlePlayTts(text, (language ?? 'auto') as LanguageValue)
+  }
+
+  if (isEditing) {
+    return (
+      <div
+        className="rounded-[30px] border border-[var(--hp-card-active-border)] bg-[var(--hp-card-active-bg)] p-2 relative flex flex-col gap-2"
+      >
+        <div className="rounded-[24px] border border-[var(--hp-box-border)] bg-[var(--hp-box-bg)] px-4 py-3 text-sm flex flex-col gap-1">
+          <div className="text-[var(--hp-text-secondary)] text-xs font-medium">Input</div>
+          <textarea
+            value={editForm.input}
+            onChange={(e) => setEditForm(prev => ({ ...prev, input: e.target.value }))}
+            className="w-full bg-transparent outline-none resize-none min-h-[60px] text-[var(--hp-text-primary)]"
+            autoFocus
+          />
+        </div>
+        <div className="rounded-[24px] border border-[var(--hp-box-border)] bg-[var(--hp-box-bg)] px-4 py-3 text-sm flex flex-col gap-1">
+          <div className="text-[var(--hp-text-secondary)] text-xs font-medium">Output</div>
+          <textarea
+            value={editForm.output}
+            onChange={(e) => setEditForm(prev => ({ ...prev, output: e.target.value }))}
+            className="w-full bg-transparent outline-none resize-none min-h-[60px] text-[var(--hp-text-output)]"
+          />
+        </div>
+        <div className="flex justify-end gap-2 px-1">
+          <button
+            onClick={onEditCancel}
+            className="px-3 py-1 text-xs rounded-full border border-[var(--hp-card-border)] hover:bg-[var(--hp-box-bg)] text-[var(--hp-text-secondary)] transition-colors"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={() => onEditSave(entry.id, editForm.input, editForm.output)}
+            className="px-3 py-1 text-xs rounded-full bg-[var(--hp-tab-active-bg)] text-[var(--hp-tab-active-text)] hover:opacity-90 transition-opacity"
+          >
+            Save
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div
+      onContextMenu={(e) => handleContextMenu(e, entry.id)}
+      className={`rounded-[30px] border p-2 relative transition-colors ${isContextMenuActive
+        ? 'border-[var(--hp-card-active-border)] bg-[var(--hp-card-active-bg)]'
+        : 'border-[var(--hp-card-border)] hover:border-[var(--hp-card-border-hover)]'
+        }`}
+    >
+      <div className="rounded-[24px] font-medium shadow-[0_0_6px_var(--hp-box-bg)] border border-[var(--hp-box-border)] bg-[var(--hp-box-bg)] px-4 py-3 text-sm text-[var(--hp-text-primary)] whitespace-pre-wrap flex flex-col gap-1 group/input break-words">
+        <div className='text-[var(--hp-text-secondary)] text-xs flex items-center justify-between'>
+          <div className="flex items-center font-normal">
+            {isTrashMode && (
+              <span className="mr-1 rounded bg-[var(--hp-tag-bg)] px-1.5 py-0.5 text-[10px] text-[var(--hp-tag-text)]">
+                {processes.find((p) => p.id === entry.processId)?.name}
+              </span>
+            )}
+            Input
+            {entry.inputLanguage && (
+              <span className="ml-1 text-[var(--hp-text-tertiary)]">
+                ({LANGUAGE_OPTIONS.find((l) => l.value === entry.inputLanguage)?.label || entry.inputLanguage})
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-1">
+            <button
+              onClick={(e) => onPlayTts(e, entry.input, entry.inputLanguage)}
+              className="p-1 hover:bg-[var(--hp-tool-bg-active)] rounded transition-colors text-[var(--hp-text-tertiary)] hover:text-[var(--hp-text-primary)]"
+              title="Read Aloud"
+            >
+              <Volume2 size={12} />
+            </button>
+            <CopyButton text={entry.input} />
+          </div>
+        </div>
+        {entry.input}
+      </div>
+      <div className="mt-2 rounded-[24px] font-medium shadow-[0_0_6px_var(--hp-box-bg)] border border-[var(--hp-box-border)] bg-[var(--hp-box-bg)] px-4 py-3 text-sm text-[var(--hp-text-output)] whitespace-pre-wrap flex flex-col gap-1 group/output break-words">
+        <div className='text-[var(--hp-text-secondary)] text-xs flex items-center justify-between'>
+          <div className="flex items-center font-normal">
+            {isTrashMode && (
+              <span className="mr-1 rounded bg-[var(--hp-tag-bg)] px-1.5 py-0.5 text-[10px] text-[var(--hp-tag-text)]">
+                {processes.find((p) => p.id === entry.processId)?.name}
+              </span>
+            )}
+            Output
+            {entry.outputLanguage && (
+              <span className="ml-1 text-[var(--hp-text-tertiary)]">
+                ({LANGUAGE_OPTIONS.find((l) => l.value === entry.outputLanguage)?.label || entry.outputLanguage})
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-1">
+            <button
+              onClick={(e) => onPlayTts(e, entry.output, entry.outputLanguage)}
+              className="p-1 hover:bg-[var(--hp-tool-bg-active)] rounded transition-colors text-[var(--hp-text-tertiary)] hover:text-[var(--hp-text-primary)]"
+              title="Read Aloud"
+            >
+              <Volume2 size={12} />
+            </button>
+            <CopyButton text={entry.output} />
+          </div>
+        </div>
+        {entry.output}
+      </div>
+      {isTrashMode && entry.deletedAt && (
+        <div className="mt-1 px-4 text-[10px] text-gray-500/70 font-medium">
+          Will be deleted forever in {Math.ceil((entry.deletedAt + 30 * 24 * 60 * 60 * 1000 - Date.now()) / (24 * 60 * 60 * 1000))} days
+        </div>
+      )}
+    </div>
+  )
+}
+
+function MasonryLayout({
+  entries,
+  contextMenu,
+  handleContextMenu,
+  isTrashMode,
+  processes,
+  editingId,
+  onEditSave,
+  onEditCancel
+}: MasonryLayoutProps): ReactElement {
+  const [numColumns, setNumColumns] = useState(3)
 
   useEffect(() => {
     const handleResize = () => {
@@ -63,75 +229,25 @@ function MasonryLayout({ entries, contextMenu, handleContextMenu }: MasonryLayou
     return cols
   }, [entries, numColumns])
 
-  const onPlayTts = (e: React.MouseEvent, text: string, language: string | undefined) => {
-    e.stopPropagation()
-    handlePlayTts(text, (language ?? 'auto') as LanguageValue)
-  }
+
 
   return (
     <div className="flex gap-3 max-w-7xl mx-auto items-start">
       {columns.map((colEntries, colIndex) => (
         <div key={colIndex} className="flex-1 space-y-3 min-w-0">
-          {colEntries.map((entry) => {
-            const isContextMenuActive = contextMenu.visible && contextMenu.entryId === entry.id
-            return (
-              <div
-                key={entry.id}
-                onContextMenu={(e) => handleContextMenu(e, entry.id)}
-                className={`rounded-[30px] border p-2 relative transition-colors ${isContextMenuActive
-                  ? 'border-[var(--hp-card-active-border)] bg-[var(--hp-card-active-bg)]'
-                  : 'border-[var(--hp-card-border)] hover:border-[var(--hp-card-border-hover)]'
-                  }`}
-              >
-                <div className="rounded-[24px] font-medium shadow-[0_0_6px_var(--hp-box-bg)] border border-[var(--hp-box-border)] bg-[var(--hp-box-bg)] px-4 py-3 text-sm text-[var(--hp-text-primary)] whitespace-pre-wrap flex flex-col gap-1 group/input">
-                  <div className='text-[var(--hp-text-secondary)] text-xs flex items-center justify-between'>
-                    <div className="flex items-center font-normal">
-                      Input
-                      {entry.inputLanguage && (
-                        <span className="ml-1 text-[var(--hp-text-tertiary)]">
-                          ({LANGUAGE_OPTIONS.find((l) => l.value === entry.inputLanguage)?.label || entry.inputLanguage})
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <button
-                        onClick={(e) => onPlayTts(e, entry.input, entry.inputLanguage)}
-                        className="p-1 hover:bg-[var(--hp-tool-bg-active)] rounded transition-colors text-[var(--hp-text-tertiary)] hover:text-[var(--hp-text-primary)]"
-                        title="Read Aloud"
-                      >
-                        <Volume2 size={12} />
-                      </button>
-                      <CopyButton text={entry.input} />
-                    </div>
-                  </div>
-                  {entry.input}
-                </div>
-                <div className="mt-2 rounded-[24px] font-medium shadow-[0_0_6px_var(--hp-box-bg)] border border-[var(--hp-box-border)] bg-[var(--hp-box-bg)] px-4 py-3 text-sm text-[var(--hp-text-output)] whitespace-pre-wrap flex flex-col gap-1 group/output">
-                  <div className='text-[var(--hp-text-secondary)] text-xs flex items-center justify-between'>
-                    <div className="flex items-center font-normal">
-                      Output
-                      {entry.outputLanguage && (
-                        <span className="ml-1 text-[var(--hp-text-tertiary)]">
-                          ({LANGUAGE_OPTIONS.find((l) => l.value === entry.outputLanguage)?.label || entry.outputLanguage})
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <button
-                        onClick={(e) => onPlayTts(e, entry.output, entry.outputLanguage)}
-                        className="p-1 hover:bg-[var(--hp-tool-bg-active)] rounded transition-colors text-[var(--hp-text-tertiary)] hover:text-[var(--hp-text-primary)]"
-                        title="Read Aloud"
-                      >
-                        <Volume2 size={12} />
-                      </button>
-                      <CopyButton text={entry.output} />
-                    </div>
-                  </div>
-                  {entry.output}
-                </div>
-              </div>
-            )
-          })}
+          {colEntries.map((entry) => (
+            <HistoryEntryItem
+              key={entry.id}
+              entry={entry}
+              contextMenu={contextMenu}
+              handleContextMenu={handleContextMenu}
+              isTrashMode={isTrashMode}
+              processes={processes}
+              editingId={editingId}
+              onEditSave={onEditSave}
+              onEditCancel={onEditCancel}
+            />
+          ))}
         </div>
       ))}
     </div>
@@ -142,6 +258,10 @@ export default function HistoryPanel(): ReactElement {
   const { processes } = useProcessStore()
   const historyEntries = useHistoryStore((state) => state.entries)
   const removeEntry = useHistoryStore((state) => state.removeEntry)
+  const updateEntry = useHistoryStore((state) => state.updateEntry)
+  const restoreEntry = useHistoryStore((state) => state.restoreEntry)
+  const deleteForever = useHistoryStore((state) => state.deleteForever)
+  const [editingId, setEditingId] = useState<string | null>(null)
   const [contextMenu, setContextMenu] = useState<{
     x: number
     y: number
@@ -162,9 +282,13 @@ export default function HistoryPanel(): ReactElement {
 
   useEffect(() => {
     if (historyProcesses.length === 0) {
-      setActiveProcessId(null)
+      if (activeProcessId !== 'trash') {
+        setActiveProcessId(null)
+      }
       return
     }
+    if (activeProcessId === 'trash') return
+
     if (!activeProcessId || !historyProcesses.some((p) => p.id === activeProcessId)) {
       setActiveProcessId(historyProcesses[0].id)
     }
@@ -172,7 +296,16 @@ export default function HistoryPanel(): ReactElement {
 
   const activeEntries = useMemo(() => {
     if (!activeProcessId) return []
-    const processEntries = historyEntries.filter((entry) => entry.processId === activeProcessId)
+
+    // TRASH MODE
+    if (activeProcessId === 'trash') {
+      return historyEntries.filter((entry) => entry.deletedAt)
+    }
+
+    // NORMAL MODE
+    const processEntries = historyEntries.filter(
+      (entry) => entry.processId === activeProcessId && !entry.deletedAt
+    )
 
     // Filter by activeDay
     const startOfDay = new Date(activeDay)
@@ -185,20 +318,9 @@ export default function HistoryPanel(): ReactElement {
       return entryTime >= startOfDay.getTime() && entryTime < endOfDay.getTime()
     })
 
-    // If no records for active day, show all records (mimicking Swift logic)
-    // Actually, wait, the Swift logic says: "If no records for active day, show all records".
-    // But "Show all" likely means "Show all for this process".
     if (dayEntries.length > 0) {
       return dayEntries
     }
-
-    // If user explicitly selected a day that has NO records, should we show "No records" or "All records"?
-    // Swift: `let dayRecords = historyManager.recordsForDate(activeDay); if !dayRecords.isEmpty { return dayRecords } else { return historyManager.records }`
-    // This implies if I select a day with 0 records, it shows EVERYTHING? That feels weird if I just clicked an empty day.
-    // However, the CalendarStrip likely only lets me navigate to days via Prev/Next. 
-    // But I can click any day in the 7-day strip. 
-    // If I click "Today" and it has no records, it shows ALL?
-    // Let's stick to the Swift logic faithfully as requested.
 
     return processEntries
   }, [historyEntries, activeProcessId, activeDay])
@@ -244,11 +366,40 @@ export default function HistoryPanel(): ReactElement {
     })
   }
 
+  const isTrashMode = activeProcessId === 'trash'
+
   const handleDelete = () => {
     if (contextMenu.entryId) {
-      removeEntry(contextMenu.entryId)
+      if (isTrashMode) {
+        deleteForever(contextMenu.entryId)
+      } else {
+        removeEntry(contextMenu.entryId)
+      }
       setContextMenu({ ...contextMenu, visible: false })
     }
+  }
+
+  const handleRestore = () => {
+    if (contextMenu.entryId) {
+      restoreEntry(contextMenu.entryId)
+      setContextMenu({ ...contextMenu, visible: false })
+    }
+  }
+
+  const handleEdit = () => {
+    if (contextMenu.entryId) {
+      setEditingId(contextMenu.entryId)
+      setContextMenu({ ...contextMenu, visible: false })
+    }
+  }
+
+  const handleEditSave = (id: string, newInput: string, newOutput: string) => {
+    updateEntry(id, { input: newInput, output: newOutput })
+    setEditingId(null)
+  }
+
+  const handleEditCancel = () => {
+    setEditingId(null)
   }
 
   return (
@@ -308,6 +459,20 @@ export default function HistoryPanel(): ReactElement {
                 </button>
               )
             })}
+
+            {/* Trash Tab */}
+            <button
+              type="button"
+              onClick={() => setActiveProcessId('trash')}
+              className={`shrink-0 rounded-full px-3 py-1 text-xs font-medium transition-colors ${activeProcessId === 'trash'
+                ? 'bg-[var(--hp-tab-active-bg)] text-[var(--hp-tab-active-text)] shadow-[0_0_4px_var(--hp-tab-active-bg)]'
+                : 'bg-[var(--hp-tab-inactive-bg)] text-[var(--hp-tab-inactive-text)] shadow-[0_0_4px_var(--hp-tab-inactive-bg)] hover:bg-[var(--hp-tab-hover-bg)] hover:shadow-[0_0_4px_var(--hp-tab-hover-bg)]'
+                }`}
+              style={noDragStyle}
+            >
+              <span className="mr-1">🗑️</span>
+              Trash
+            </button>
           </div>
 
           {/* Calendar Strip */}
@@ -324,7 +489,16 @@ export default function HistoryPanel(): ReactElement {
                 No history yet.
               </div>
             )}
-            <MasonryLayout entries={activeEntries} contextMenu={contextMenu} handleContextMenu={handleContextMenu} />
+            <MasonryLayout
+              entries={activeEntries}
+              contextMenu={contextMenu}
+              handleContextMenu={handleContextMenu}
+              isTrashMode={isTrashMode}
+              processes={processes}
+              editingId={editingId}
+              onEditSave={handleEditSave}
+              onEditCancel={handleEditCancel}
+            />
           </div>
         </div>
       </div>
@@ -334,15 +508,43 @@ export default function HistoryPanel(): ReactElement {
           className="fixed z-50 min-w-[120px] overflow-hidden rounded-lg border border-[var(--hp-menu-border)] bg-[var(--hp-menu-bg)] p-1 shadow-lg"
           style={{ top: contextMenu.y, left: contextMenu.x }}
         >
-          <button
-            onClick={handleDelete}
-            className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-xs text-[var(--hp-text-primary)] hover:bg-[var(--hp-tool-bg-active)]"
-          >
-            <span className="mr-2">🗑️</span>
-            Delete
-          </button>
+          {isTrashMode ? (
+            <>
+              <button
+                onClick={handleRestore}
+                className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-xs text-[var(--hp-text-primary)] hover:bg-[var(--hp-tool-bg-active)]"
+              >
+                <span className="mr-2">♻️</span>
+                Restore
+              </button>
+              <button
+                onClick={handleDelete}
+                className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-xs text-red-400 hover:bg-[var(--hp-tool-bg-active)]"
+              >
+                <span className="mr-2">❌</span>
+                Delete Forever
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                onClick={handleDelete}
+                className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-xs text-[var(--hp-text-primary)] hover:bg-[var(--hp-tool-bg-active)]"
+              >
+                <span className="mr-2">🗑️</span>
+                Delete
+              </button>
+              <button
+                onClick={handleEdit}
+                className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-xs text-[var(--hp-text-primary)] hover:bg-[var(--hp-tool-bg-active)]"
+              >
+                <span className="mr-2">✏️</span>
+                Edit
+              </button>
+            </>
+          )}
         </div>
       )}
-    </div>
+    </div >
   )
 }

@@ -1,5 +1,9 @@
 appId: com.chriswu.risee
 productName: Risee
+protocols:
+  - name: Risee URL Scheme
+    schemes:
+      - risee
 directories:
   buildResources: build
 files:

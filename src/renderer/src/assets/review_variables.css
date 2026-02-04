@@ -23,6 +23,7 @@
 
     /* Action Buttons - Start with Dark Mode values */
     --rv-action-btn-bg: #262626;
+    --rv-action-btn-bg-secondary: #969696;
     --rv-action-btn-text: #e5e7eb;
 
     /* Hover States - Start with Dark Mode values */
@@ -35,6 +36,9 @@
     --rv-pill-border: rgba(30, 30, 30, 0.2);
     /* qi-process-text-selected: #ffffff */
     --rv-pill-text-selected: #ffffff;
+
+    /* Shadows - Start with Dark Mode values (Light shadow for dark bg) */
+    --rv-card-shadow: 0 1px 4px rgba(255, 255, 255, 0.06);
 }
 
 .dark {
@@ -53,6 +57,7 @@
 
     /* Action Buttons - Use Light Mode values */
     --rv-action-btn-bg: #ffffff;
+    --rv-action-btn-bg-secondary: #cbcbcb;
     --rv-action-btn-text: #1f2937;
 
     /* Hover States - Use Light Mode values */
@@ -65,4 +70,7 @@
     --rv-pill-border: rgba(200, 200, 200, 0.2);
     /* qi-process-text-selected: #1a1a1a */
     --rv-pill-text-selected: #1a1a1a;
+
+    /* Shadows - Use Light Mode values (Dark shadow for light bg) */
+    --rv-card-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
 }

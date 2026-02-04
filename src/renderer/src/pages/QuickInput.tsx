@@ -1,29 +1,34 @@
 import { useEffect, useRef, useState, useLayoutEffect, useMemo } from 'react'
 import type { ReactElement } from 'react'
-import { Copy, RectangleCircle, Square, Volume2 } from 'lucide-react'
+import { Check, Copy, Settings, Volume2 } from 'lucide-react'
 import { useProcessStore } from '../store/useProcessStore'
 import { useServiceStore } from '../store/useServiceStore'
 import { useConfigStore } from '../store/useConfigStore'
 import { useHistoryStore } from '../store/useHistoryStore'
 
-import { callLLM, LLMMessage } from '../services/llm'
+import { callLLM } from '../services/llm'
 import { LANGUAGE_OPTIONS, LanguageValue } from '../types/language'
 import { useTts } from '../hooks/useTts'
 import { useStoreSync } from '../hooks/useStoreSync'
 import { estimateTextWidth, detectLanguageByScript } from '../utils/languageUtils'
+import { buildTranslationMessages } from '../utils/promptUtils'
 import { Scrollbar } from '../components/ui/Scrollbar'
 
 const TEXT_OFFSET = 23
 const LANGUAGE_TEXT_OFFSET = 57 // 18 + 30
 const CAPSULE_GAP = 5
-const PIN_GAP = 20
-const TOOL_GAP = 20
-const BASE_INSTRUCTION_AFTER_DRAG_GAP = 26
+
+const PIN_GAP = 10
+const TOOL_GAP = 24
+
+const BASE_INSTRUCTION_AFTER_DRAG_GAP = 108
 
 const PIN_CAPSULE_ID = '__pin__'
 const DRAG_CAPSULE_ID = '__drag__'
+const CLOSE_CAPSULE_ID = '__close__'
+const EDIT_CAPSULE_ID = '__edit__'
 const INSTRUCTION_CAPSULE_ID = '__instruction__'
-const TOOL_IDS = [PIN_CAPSULE_ID, DRAG_CAPSULE_ID]
+const TOOL_IDS = [PIN_CAPSULE_ID, DRAG_CAPSULE_ID, CLOSE_CAPSULE_ID, EDIT_CAPSULE_ID]
 
 const START_MARKER_LEAD = 8
 const BOARD_OFFSET = 6
@@ -49,13 +54,14 @@ export default function QuickInput(): ReactElement {
     useServiceStore()
   const { nativeLanguage, targetLanguages } = useConfigStore()
   const addHistoryEntry = useHistoryStore((state) => state.addEntry)
+  const updateHistoryEntry = useHistoryStore((state) => state.updateEntry)
   const [value, setValue] = useState('')
   const [outputValue, setOutputValue] = useState('')
-  const [isProcessing, setIsProcessing] = useState(false)
   const [placeholder, setPlaceholder] = useState('Input text and press Return')
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const outputTextareaRef = useRef<HTMLTextAreaElement>(null)
   const lastValidLanguageValueRef = useRef<string | null>(null)
+  const abortControllerRef = useRef<AbortController | null>(null)
   const [languagePage, setLanguagePage] = useState(0)
   const [processPage, setProcessPage] = useState(0)
   const [inputHeight, setInputHeight] = useState(40)
@@ -94,6 +100,10 @@ export default function QuickInput(): ReactElement {
         text: string
         startOffset: number
       }[]
+      layout: {
+        x: number
+        y: number
+      }
     }[]
   >([])
   const [startMarker, setStartMarker] = useState<{
@@ -126,6 +136,9 @@ export default function QuickInput(): ReactElement {
     angle: number
   } | null>(null)
   const [isPinned, setIsPinned] = useState(false)
+  const [isInputCopied, setIsInputCopied] = useState(false)
+  const [isOutputCopied, setIsOutputCopied] = useState(false)
+  const [currentHistoryId, setCurrentHistoryId] = useState<string | null>(null)
   const segmentsRef = useRef(segments)
 
   // Use TTS hook
@@ -227,14 +240,17 @@ export default function QuickInput(): ReactElement {
       return { value, label, isNative: value === nativeLanguage, flipX: false }
     })
 
-    if (languagePageCount <= 1) return base
+    const editItem = { value: '__language_edit__', label: '⚙', isNative: false, flipX: false }
+
+    if (languagePageCount <= 1) return [...base, editItem]
 
     const pageLabel = `${languagePage + 1}/${languagePageCount}`
     return [
       ...base,
       { value: '__page_prev__', label: '←', isNative: false, flipX: false },
       { value: '__page_home__', label: `↺ ${pageLabel}`, isNative: false, flipX: false },
-      { value: '__page_next__', label: '→', isNative: false, flipX: false }
+      { value: '__page_next__', label: '→', isNative: false, flipX: false },
+      { value: '__language_edit__', label: '⚙', isNative: false, flipX: false }
     ]
   }, [nativeLanguage, pageLanguages, languagePageCount, languagePage])
 
@@ -259,14 +275,22 @@ export default function QuickInput(): ReactElement {
   }, [languagePage, ringLanguageOptions, selectionLayer])
 
   const runProcess = async (processId: string, language: string): Promise<void> => {
-    if (isProcessing) return
+    // Cancel previous request if it exists
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort()
+      abortControllerRef.current = null
+    }
+
     if (!value.trim()) return
 
     const process = processes.find((p) => p.id === processId)
     if (!process) return
-
-    setIsProcessing(true)
+    setCurrentHistoryId(null)
     setOutputValue('Processing...')
+
+    // Create new controller for this request
+    const controller = new AbortController()
+    abortControllerRef.current = controller
 
     try {
       if (!hasHydratedServices && services.length === 0) {
@@ -294,39 +318,52 @@ export default function QuickInput(): ReactElement {
         setActiveService(service.id)
       }
 
-      const systemPrompt = process.prompt
+      const messages = buildTranslationMessages(process.prompt, value, language)
 
-      const targetLanguage = LANGUAGE_OPTIONS.find(l => l.value === language)?.label || language
+      // Pass the signal to callLLM
+      const response = await callLLM(service, messages, controller.signal)
 
-      const messages: LLMMessage[] = [
-        { role: 'system', content: systemPrompt },
-        {
-          role: 'user',
-          content: `Target Language: ${targetLanguage}\n\nContent:\n${value}`
+      if (controller.signal.aborted) {
+        return
+      }
+
+      if (response.error) {
+        setOutputValue(`Error: ${response.error.message}`)
+      } else {
+        const nextOutput = response.content?.trim() ?? ''
+        setOutputValue(nextOutput)
+        if (process.addToHistory && nextOutput) {
+          const newId = addHistoryEntry({
+            processId: process.id,
+            input: value.trim(),
+            output: nextOutput,
+            inputLanguage: detectedInputLanguage ?? undefined,
+            outputLanguage: language
+          })
+          setCurrentHistoryId(newId)
         }
-      ]
-
-      const response = await callLLM(service, messages)
-      const nextOutput = response.content.trim()
-      setOutputValue(nextOutput)
-      if (process.addToHistory) {
-        addHistoryEntry({
-          processId: process.id,
-          input: value.trim(),
-          output: nextOutput,
-          inputLanguage: detectedInputLanguage ?? undefined,
-          outputLanguage: language
-        })
       }
     } catch (err: any) {
-      setOutputValue(`Error: ${err.message}`)
+      // Ignore if this specific request was aborted
+      if (controller.signal.aborted) {
+        return
+      }
+      // Also check error name/message just in case
+      if (err.name === 'AbortError' || err.message?.includes('aborted')) {
+        return
+      }
+      console.error('QuickInput Processing Error:', err)
     } finally {
-      setIsProcessing(false)
+      // Only set isProcessing to false if this is still the active controller
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null
+      }
     }
   }
 
   const handleProcessClick = (processId: string): void => {
-    if (isProcessing) return
+    // Allow clicking even if processing to switch/restart
+    // if (isProcessing) return
 
     // Ensure input has focus after click
     if (textareaRef.current) {
@@ -356,6 +393,14 @@ export default function QuickInput(): ReactElement {
       }
       return
     }
+    if (processId === CLOSE_CAPSULE_ID) {
+      window.electronAPI.hideQuickInput()
+      return
+    }
+    if (processId === EDIT_CAPSULE_ID) {
+      window.electronAPI.openSettingsWindow('process')
+      return
+    }
     if (processId === INSTRUCTION_CAPSULE_ID) return
     setSelectedProcessId(processId)
     setActiveProcessId(processId)
@@ -374,6 +419,10 @@ export default function QuickInput(): ReactElement {
     }
     if (languageValue === '__page_next__') {
       goNextTargetLanguage()
+      return
+    }
+    if (languageValue === '__language_edit__') {
+      window.electronAPI.openSettingsWindow('language')
       return
     }
     if (languageValue === '__page_home__') {
@@ -487,7 +536,21 @@ export default function QuickInput(): ReactElement {
       displayLabel: 'Return ⏎: Run  |  ⌥ + Arrows: Navigate |  Esc: Close / Go Back'
     }
 
-    if (processPageCount <= 1) return [...base, pinCapsule, dragCapsule, instructionCapsule]
+    const closeCapsule = {
+      id: CLOSE_CAPSULE_ID,
+      label: '',
+      icon: '',
+      displayLabel: ''
+    }
+
+    const editCapsule = {
+      id: EDIT_CAPSULE_ID,
+      label: '⚙',
+      icon: '',
+      displayLabel: '⚙'
+    }
+
+    if (processPageCount <= 1) return [...base, editCapsule, pinCapsule, dragCapsule, closeCapsule, instructionCapsule]
 
     const pageLabel = `${processPage + 1}/${processPageCount}`
     return [
@@ -495,8 +558,10 @@ export default function QuickInput(): ReactElement {
       { id: '__process_page_prev__', label: '←', icon: '', displayLabel: '←' },
       { id: '__process_page_home__', label: `↺ ${pageLabel}`, icon: '', displayLabel: `↺ ${pageLabel}` },
       { id: '__process_page_next__', label: '→', icon: '', displayLabel: '→' },
+      editCapsule,
       pinCapsule,
       dragCapsule,
+      closeCapsule,
       instructionCapsule
     ]
   }, [processes, processPage, processPageCount])
@@ -597,7 +662,6 @@ export default function QuickInput(): ReactElement {
       return
     }
 
-    if (isProcessing) return
 
     if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       e.preventDefault()
@@ -688,14 +752,34 @@ export default function QuickInput(): ReactElement {
     await navigator.clipboard.writeText(text)
   }
 
-  const onPlayOutputTts = (): void => {
-    const text = outputValue.trim() || value.trim()
-    const languageValue = selectedOutputLanguage ?? nativeLanguage
-    handlePlayTts(text, languageValue)
+  const handleInputCopy = async (): Promise<void> => {
+    if (!value.trim()) return
+    await handleCopy(value)
+    setIsInputCopied(true)
+    setTimeout(() => setIsInputCopied(false), 1000)
   }
 
-  const onPlayInputTts = (): void => {
-    handlePlayInputTts(value.trim())
+  const handleOutputCopy = async (): Promise<void> => {
+    if (!outputValue.trim()) return
+    await handleCopy(outputValue)
+    setIsOutputCopied(true)
+    setTimeout(() => setIsOutputCopied(false), 1000)
+  }
+
+  const onPlayOutputTts = async (): Promise<void> => {
+    const text = outputValue.trim() || value.trim()
+    const languageValue = selectedOutputLanguage ?? nativeLanguage
+    const error = await handlePlayTts(text, languageValue)
+    if (error) {
+      setOutputValue(`TTS Error: ${error}`)
+    }
+  }
+
+  const onPlayInputTts = async (): Promise<void> => {
+    const error = await handlePlayInputTts(value.trim())
+    if (error) {
+      setValue(`TTS Input Error: ${error}`)
+    }
   }
 
   const boardPathData = useMemo(() => {
@@ -726,7 +810,7 @@ export default function QuickInput(): ReactElement {
   const capsuleBoardDash = useMemo(() => {
     // Process items only (exclude pin and drag and instruction)
     const processSegments = segments.filter(
-      (s) => s.id !== PIN_CAPSULE_ID && s.id !== DRAG_CAPSULE_ID && s.id !== INSTRUCTION_CAPSULE_ID
+      (s) => s.id !== PIN_CAPSULE_ID && s.id !== DRAG_CAPSULE_ID && s.id !== CLOSE_CAPSULE_ID && s.id !== INSTRUCTION_CAPSULE_ID
     )
     if (processSegments.length === 0 || pathLength <= 0) return null
 
@@ -750,7 +834,7 @@ export default function QuickInput(): ReactElement {
 
   const toolBoardDash = useMemo(() => {
     const toolSegments = segments.filter(
-      (s) => s.id === PIN_CAPSULE_ID || s.id === DRAG_CAPSULE_ID
+      (s) => s.id === PIN_CAPSULE_ID || s.id === DRAG_CAPSULE_ID || s.id === CLOSE_CAPSULE_ID
     )
     if (toolSegments.length === 0 || pathLength <= 0) return null
 
@@ -934,7 +1018,7 @@ export default function QuickInput(): ReactElement {
     const r = Math.min(24, boardHeight / 2)
     const straightH = boardHeight - 2 * r
     const instructionAfterDragGap = Math.round(
-      BASE_INSTRUCTION_AFTER_DRAG_GAP + straightH * 0.75
+      BASE_INSTRUCTION_AFTER_DRAG_GAP + straightH * 1
     )
 
 
@@ -954,7 +1038,14 @@ export default function QuickInput(): ReactElement {
       const measuredWidth = textWidths[i] ?? 0
       const fallbackWidth = estimateTextWidth(item.displayLabel)
       const width = measuredWidth > 0 ? measuredWidth : fallbackWidth
-      const capsuleLength = Math.max(width + CAPSULE_PADDING_X * 2, CAPSULE_HEIGHT)
+      let capsuleLength = Math.max(width + CAPSULE_PADDING_X * 2, CAPSULE_HEIGHT)
+
+      if (item.id === CLOSE_CAPSULE_ID || item.id === EDIT_CAPSULE_ID) {
+        // Fixed size for close/edit capsule
+        // Standard capsule with icon:
+        capsuleLength = 16 + CAPSULE_PADDING_X * 2 // Icon is around 16px visual?
+      }
+
       return { ...item, capsuleLength }
     })
 
@@ -1014,6 +1105,8 @@ export default function QuickInput(): ReactElement {
 
       // Calculate geometry for tools
       let layout: { x: number; y: number; angle: number } | undefined
+
+
       if (isTool && path) {
         const point = path.getPointAtLength(centerWrapped)
         const nextPoint = path.getPointAtLength((centerWrapped + 1) % length)
@@ -1024,6 +1117,10 @@ export default function QuickInput(): ReactElement {
           y: point.y,
           angle
         }
+
+
+
+
       }
 
       const dashLength = Math.max(0, item.capsuleLength - CAPSULE_HEIGHT)
@@ -1123,14 +1220,18 @@ export default function QuickInput(): ReactElement {
           const measuredWidth = languageTextWidths[i] ?? 0
           const fallbackWidth = estimateTextWidth(item.label)
           const labelWidth = measuredWidth > 0 ? measuredWidth : fallbackWidth
-          const capsuleLength = Math.max(labelWidth + CAPSULE_PADDING_X * 2, CAPSULE_HEIGHT)
+          let capsuleLength = Math.max(labelWidth + CAPSULE_PADDING_X * 2, CAPSULE_HEIGHT)
+          if (item.value === '__language_edit__') {
+            capsuleLength = 16 + CAPSULE_PADDING_X * 2
+          }
           return { ...item, index: i, capsuleLength, labelWidth }
         })
 
         const isPageControlValue =
           selectedLanguageValue === '__page_prev__' ||
           selectedLanguageValue === '__page_next__' ||
-          selectedLanguageValue === '__page_home__'
+          selectedLanguageValue === '__page_home__' ||
+          selectedLanguageValue === '__language_edit__'
 
         if (selectedLanguageValue !== null && !isPageControlValue) {
           lastValidLanguageValueRef.current = selectedLanguageValue
@@ -1175,7 +1276,7 @@ export default function QuickInput(): ReactElement {
           const isHorizontal = Math.abs(dx) >= Math.abs(dy)
           const isBottom = centerPoint.y > h / 2 && isHorizontal
           const rotate180 =
-            isBottom && item.value !== '__page_prev__' && item.value !== '__page_next__'
+            isBottom && item.value !== '__page_prev__' && item.value !== '__page_next__' && item.value !== '__language_edit__'
           const textPathId: 'language-path' | 'language-path-reversed' = rotate180
             ? 'language-path-reversed'
             : 'language-path'
@@ -1246,7 +1347,11 @@ export default function QuickInput(): ReactElement {
             flipX: item.flipX,
             textPathId,
             dashParts,
-            textParts
+            textParts,
+            layout: {
+              x: centerPoint.x,
+              y: centerPoint.y
+            }
           })
 
           cursor += item.capsuleLength + CAPSULE_GAP
@@ -1400,6 +1505,53 @@ export default function QuickInput(): ReactElement {
               }}
             />
           )}
+
+          {/* Connecting Lines */}
+          {languageCapsuleBoardDash && (
+            <path
+              d={languagePathData}
+              fill="none"
+              stroke="var(--qi-chain-line)"
+              strokeWidth={8}
+              strokeLinecap="round"
+              strokeDasharray={languageCapsuleBoardDash.dashArray}
+              strokeDashoffset={languageCapsuleBoardDash.dashOffset}
+              pointerEvents="none"
+              style={{
+                transition: 'stroke-dashoffset 220ms ease'
+              }}
+            />
+          )}
+          {capsuleBoardDash && (
+            <path
+              d={pathData}
+              fill="none"
+              stroke="var(--qi-chain-line)"
+              strokeWidth={8}
+              strokeLinecap="round"
+              strokeDasharray={capsuleBoardDash.dashArray}
+              strokeDashoffset={capsuleBoardDash.dashOffset}
+              pointerEvents="none"
+              style={{
+                transition: 'stroke-dashoffset 220ms ease'
+              }}
+            />
+          )}
+          {toolBoardDash && (
+            <path
+              d={pathData}
+              fill="none"
+              stroke="var(--qi-chain-line)"
+              strokeWidth={8}
+              strokeLinecap="round"
+              strokeDasharray={toolBoardDash.dashArray}
+              strokeDashoffset={toolBoardDash.dashOffset}
+              pointerEvents="none"
+              style={{
+                transition: 'stroke-dashoffset 220ms ease'
+              }}
+            />
+          )}
           {segments.map((item, i) => {
             const isActive = activeProcessId === item.id
             const isSelected = selectedProcessId === item.id
@@ -1410,7 +1562,7 @@ export default function QuickInput(): ReactElement {
             return (
               <g
                 key={`capsule-${item.id}-${i}`}
-                className={`group cursor-pointer ${isPin || isDrag ? 'cursor-move' : ''}`}
+                className={`group ${isDrag ? 'cursor-move' : 'cursor-pointer'}`}
                 onClick={(e) => {
                   e.stopPropagation()
                   handleProcessClick(item.id)
@@ -1427,14 +1579,14 @@ export default function QuickInput(): ReactElement {
                   className={isInstruction ? "qi-process-capsule transition-colors" : "qi-process-capsule transition-colors hover:stroke-[var(--qi-process-bg-hover)]"}
                   style={{
                     transition: 'stroke-dashoffset 220ms ease, stroke 220ms ease, filter 220ms ease',
-                    filter: (isActive || (item.id === PIN_CAPSULE_ID && isPinned))
+                    filter: (isActive || (isPin && isPinned))
                       ? 'drop-shadow(0 0 4px var(--qi-process-bg-active))'
                       : isSelected
                         ? 'drop-shadow(0 0 4px var(--qi-process-bg-selected))'
                         : 'drop-shadow(0 0 4px var(--qi-process-bg-default))',
                     stroke: isInstruction
                       ? 'var(--qi-instruction-bg)'
-                      : (isActive || (item.id === PIN_CAPSULE_ID && isPinned))
+                      : (isActive || (isPin && isPinned))
                         ? 'var(--qi-process-bg-active)'
                         : isSelected
                           ? 'var(--qi-process-bg-selected)'
@@ -1442,27 +1594,73 @@ export default function QuickInput(): ReactElement {
                   }}
                 />
                 {isTool && item.layout ? (
-                  <text
-                    fill="currentColor"
-                    className={`qi-process-text transition-colors select-none ${item.id === INSTRUCTION_CAPSULE_ID ? 'text-[10px]' : CAPSULE_TEXT_CLASS}`}
-                    style={{
-                      transition: 'fill 220ms ease',
-                      fill: isInstruction
-                        ? 'var(--qi-instruction-text)'
-                        : (isActive || (item.id === PIN_CAPSULE_ID && isPinned))
-                          ? 'var(--qi-process-text-active)'
-                          : isSelected
-                            ? 'var(--qi-process-text-selected)'
-                            : 'var(--qi-process-text-default)',
-                      transformBox: 'fill-box',
-                      transformOrigin: 'center',
-                      transform: `translate(${item.layout.x}px, ${item.layout.y}px) rotate(0deg)`
-                    }}
-                    dominantBaseline="middle"
-                    textAnchor="middle"
-                  >
-                    {item.label}
-                  </text>
+                  item.id === CLOSE_CAPSULE_ID ? (
+                    <g
+                      style={{
+                        transformBox: 'fill-box',
+                        transformOrigin: 'center',
+                        transform: `translate(${item.layout.x}px, ${item.layout.y}px)`
+                      }}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        window.electronAPI.hideQuickInput()
+                      }}
+                    >
+                      <text
+                        dominantBaseline="central"
+                        textAnchor="middle"
+                        className="text-[12px] select-none"
+                        dy={1}
+                      >
+                        ❌
+                      </text>
+                    </g>
+                  ) : item.id === EDIT_CAPSULE_ID ? (
+                    <g
+                      style={{
+                        transformBox: 'fill-box',
+                        transformOrigin: 'center',
+                        transform: `translate(${item.layout.x}px, ${item.layout.y}px)`
+                      }}
+                    >
+                      <Settings
+                        size={12}
+                        strokeWidth={2.5}
+                        className="transition-colors"
+                        style={{
+                          transform: 'translate(-7px, -7px)',
+                          color: isActive || (isPin && isPinned)
+                            ? 'var(--qi-process-text-active)'
+                            : isSelected
+                              ? 'var(--qi-process-text-selected)'
+                              : 'var(--qi-process-text-default)',
+                          transition: 'color 220ms ease'
+                        }}
+                      />
+                    </g>
+                  ) : (
+                    <text
+                      fill="currentColor"
+                      className={`qi-process-text transition-colors select-none ${item.id === INSTRUCTION_CAPSULE_ID ? 'text-[10px]' : CAPSULE_TEXT_CLASS}`}
+                      style={{
+                        transition: 'fill 220ms ease',
+                        fill: isInstruction
+                          ? 'var(--qi-instruction-text)'
+                          : (isActive || (isPin && isPinned))
+                            ? 'var(--qi-process-text-active)'
+                            : isSelected
+                              ? 'var(--qi-process-text-selected)'
+                              : 'var(--qi-process-text-default)',
+                        transformBox: 'fill-box',
+                        transformOrigin: 'center',
+                        transform: `translate(${item.layout.x}px, ${item.layout.y}px) rotate(0deg)`
+                      }}
+                      dominantBaseline="middle"
+                      textAnchor="middle"
+                    >
+                      {item.label}
+                    </text>
+                  )
                 ) : (
                   <text
                     fill="currentColor"
@@ -1471,7 +1669,7 @@ export default function QuickInput(): ReactElement {
                       transition: 'fill 220ms ease',
                       fill: isInstruction
                         ? 'var(--qi-instruction-text)'
-                        : (isActive || (item.id === PIN_CAPSULE_ID && isPinned))
+                        : (isActive || (isPin && isPinned))
                           ? 'var(--qi-process-text-active)'
                           : isSelected
                             ? 'var(--qi-process-text-selected)'
@@ -1567,34 +1765,59 @@ export default function QuickInput(): ReactElement {
                       />
                     )
                   })}
-                  <text
-                    fill="currentColor"
-                    className={`qi-lang-text transition-colors select-none ${CAPSULE_TEXT_CLASS}`}
-                    style={{
-                      transition: 'fill 220ms ease',
-                      transform: item.flipX ? 'scaleX(-1)' : undefined,
-                      transformOrigin: item.flipX ? 'center' : undefined,
-                      transformBox: item.flipX ? 'fill-box' : undefined,
-                      fill: isActive
-                        ? 'var(--qi-lang-text-active)'
-                        : isSelected
-                          ? 'var(--qi-lang-text-selected)'
-                          : 'var(--qi-lang-text-default)'
-                    }}
-                    dominantBaseline="middle"
-                    dy={CAPSULE_TEXT_DY}
-                  >
-                    {item.textParts.map((part, partIndex) => (
-                      <textPath
-                        key={`lang-text-${item.value}-${i}-${partIndex}`}
-                        href={`#${item.textPathId}`}
-                        startOffset={part.startOffset}
-                        textAnchor="start"
-                      >
-                        {part.text}
-                      </textPath>
-                    ))}
-                  </text>
+                  {item.value === '__language_edit__' && item.layout ? (
+                    <g
+                      style={{
+                        transformBox: 'fill-box',
+                        transformOrigin: 'center',
+                        transform: `translate(${item.layout.x}px, ${item.layout.y}px)`
+                      }}
+                    >
+                      <Settings
+                        size={12}
+                        strokeWidth={2.5}
+                        className="transition-colors"
+                        style={{
+                          transform: 'translate(-7px, -7px)',
+                          color: isActive
+                            ? 'var(--qi-lang-text-active)'
+                            : isSelected
+                              ? 'var(--qi-lang-text-selected)'
+                              : 'var(--qi-lang-text-default)',
+                          transition: 'color 220ms ease'
+                        }}
+                      />
+                    </g>
+                  ) : (
+                    <text
+                      fill="currentColor"
+                      className={`qi-lang-text transition-colors select-none ${CAPSULE_TEXT_CLASS}`}
+                      style={{
+                        transition: 'fill 220ms ease',
+                        transform: item.flipX ? 'scaleX(-1)' : undefined,
+                        transformOrigin: item.flipX ? 'center' : undefined,
+                        transformBox: item.flipX ? 'fill-box' : undefined,
+                        fill: isActive
+                          ? 'var(--qi-lang-text-active)'
+                          : isSelected
+                            ? 'var(--qi-lang-text-selected)'
+                            : 'var(--qi-lang-text-default)'
+                      }}
+                      dominantBaseline="middle"
+                      dy={CAPSULE_TEXT_DY}
+                    >
+                      {item.textParts.map((part, partIndex) => (
+                        <textPath
+                          key={`lang-text-${item.value}-${i}-${partIndex}`}
+                          href={`#${item.textPathId}`}
+                          startOffset={part.startOffset}
+                          textAnchor="start"
+                        >
+                          {part.text}
+                        </textPath>
+                      ))}
+                    </text>
+                  )}
                 </g>
               )
             })()
@@ -1657,7 +1880,7 @@ export default function QuickInput(): ReactElement {
             </button>
             <button
               type="button"
-              onClick={() => handleCopy(value)}
+              onClick={handleInputCopy}
               disabled={!value.trim()}
               aria-label="Copy input"
               title="Copy input"
@@ -1672,106 +1895,115 @@ export default function QuickInput(): ReactElement {
                 e.currentTarget.style.backgroundColor = 'transparent'
               }}
             >
-              <Copy className="h-4 w-4" />
+              {isInputCopied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
             </button>
           </div>
         </div>
 
-        {dragLayout && (
-          <div
-            className='absolute z-50 cursor-move'
-            style={{
-              left: dragLayout.x,
-              top: dragLayout.y,
-              width: dragLayout.width,
-              height: dragLayout.height,
-              transform: `translate(-50%, -50%) rotate(${dragLayout.angle}deg)`,
-              ...({ WebkitAppRegion: 'drag' } as any)
-            }}
-            onClick={(e) => {
-              e.stopPropagation()
-            }}
-          />
-        )}
-
-
-
-
-
-        {outputValue && (
-          <div className="relative mx-auto" style={{ width: FRAME_WIDTH, marginTop: OUTPUT_GAP }}>
-            <textarea
-              ref={outputTextareaRef}
-              value={outputValue}
-              readOnly
-              rows={1}
+        {
+          dragLayout && (
+            <div
+              className='absolute z-50 cursor-move'
               style={{
-                maxHeight: MAX_INPUT_HEIGHT,
-                scrollbarWidth: 'none',
-                background: 'var(--qi-input-bg)',
-                borderColor: 'var(--qi-input-border)',
-                color: 'var(--qi-input-text)',
-                boxShadow: '0 0 10px var(--qi-input-shadow)',
-                backdropFilter: 'blur(10px)',
-                WebkitBackdropFilter: 'blur(10px)'
+                left: dragLayout.x,
+                top: dragLayout.y,
+                width: dragLayout.width,
+                height: dragLayout.height,
+                transform: `translate(-50%, -50%) rotate(${dragLayout.angle}deg)`,
+                ...({ WebkitAppRegion: 'drag' } as any)
               }}
-              className={`relative z-10 quick-input w-full min-h-[40px] pl-4 py-2.5 text-sm rounded-[24px] border focus:outline-none resize-none leading-normal [&::-webkit-scrollbar]:hidden ${outputHeight > 65 ? 'pr-12' : 'pr-20'
-                }`}
+              onClick={(e) => {
+                e.stopPropagation()
+              }}
             />
-            {outputHeight >= MAX_INPUT_HEIGHT && (
-              <>
-                <div
-                  className="pointer-events-none absolute top-[0px] left-[1px] right-[1px] h-6 rounded-t-[24px] z-10"
-                  style={{ background: `linear-gradient(to bottom, var(--qi-input-gradient-from), transparent)` }}
-                />
-                <div
-                  className="pointer-events-none absolute bottom-[6px] left-[1px] right-[1px] h-6 rounded-b-[24px] z-10"
-                  style={{ background: `linear-gradient(to top, var(--qi-input-gradient-from), transparent)` }}
-                />
-              </>
-            )}
-            <Scrollbar targetRef={outputTextareaRef} height={outputHeight} className="right-10 top-[10px] bottom-[10px]" dependency={outputValue} />
-            <div className={`absolute right-3 top-[10px] z-20 flex items-center gap-0 ${outputHeight > 65 ? 'flex-col' : 'flex-row'}`}>
-              <button
-                type="button"
-                onClick={onPlayOutputTts}
-                disabled={!outputValue.trim() || isTtsLoading}
-                aria-label="Play audio"
-                title="Play audio"
-                className="qi-action-btn cursor-pointer rounded-md p-1 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                style={{ color: 'var(--qi-btn-text)' }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.color = 'var(--qi-btn-text-hover)'
-                  e.currentTarget.style.backgroundColor = 'var(--qi-btn-bg-hover)'
+          )
+        }
+
+
+
+
+
+        {
+          outputValue && (
+            <div className="relative mx-auto" style={{ width: FRAME_WIDTH, marginTop: OUTPUT_GAP }}>
+              <textarea
+                ref={outputTextareaRef}
+                value={outputValue}
+                onChange={(e) => setOutputValue(e.target.value)}
+                onBlur={() => {
+                  if (currentHistoryId && outputValue.trim()) {
+                    updateHistoryEntry(currentHistoryId, { output: outputValue.trim() })
+                  }
                 }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.color = 'var(--qi-btn-text)'
-                  e.currentTarget.style.backgroundColor = 'transparent'
+                rows={1}
+                style={{
+                  maxHeight: MAX_INPUT_HEIGHT,
+                  scrollbarWidth: 'none',
+                  background: 'var(--qi-input-bg)',
+                  borderColor: 'var(--qi-input-border)',
+                  color: 'var(--qi-input-text)',
+                  boxShadow: '0 0 10px var(--qi-input-shadow)',
+                  backdropFilter: 'blur(10px)',
+                  WebkitBackdropFilter: 'blur(10px)'
                 }}
-              >
-                <Volume2 className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleCopy(outputValue)}
-                aria-label="Copy output"
-                title="Copy output"
-                className="qi-action-btn cursor-pointer rounded-md p-1 transition-colors"
-                style={{ color: 'var(--qi-btn-text)' }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.color = 'var(--qi-btn-text-hover)'
-                  e.currentTarget.style.backgroundColor = 'var(--qi-btn-bg-hover)'
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.color = 'var(--qi-btn-text)'
-                  e.currentTarget.style.backgroundColor = 'transparent'
-                }}
-              >
-                <Copy className="h-4 w-4" />
-              </button>
+                className={`relative z-10 quick-input w-full min-h-[40px] pl-4 py-2.5 text-sm rounded-[24px] border focus:outline-none resize-none leading-normal [&::-webkit-scrollbar]:hidden ${outputHeight > 65 ? 'pr-12' : 'pr-20'
+                  }`}
+              />
+              {outputHeight >= MAX_INPUT_HEIGHT && (
+                <>
+                  <div
+                    className="pointer-events-none absolute top-[0px] left-[1px] right-[1px] h-6 rounded-t-[24px] z-10"
+                    style={{ background: `linear-gradient(to bottom, var(--qi-input-gradient-from), transparent)` }}
+                  />
+                  <div
+                    className="pointer-events-none absolute bottom-[6px] left-[1px] right-[1px] h-6 rounded-b-[24px] z-10"
+                    style={{ background: `linear-gradient(to top, var(--qi-input-gradient-from), transparent)` }}
+                  />
+                </>
+              )}
+              <Scrollbar targetRef={outputTextareaRef} height={outputHeight} className="right-10 top-[10px] bottom-[10px]" dependency={outputValue} />
+              <div className={`absolute right-3 top-[10px] z-20 flex items-center gap-0 ${outputHeight > 65 ? 'flex-col' : 'flex-row'}`}>
+                <button
+                  type="button"
+                  onClick={onPlayOutputTts}
+                  disabled={!outputValue.trim() || isTtsLoading}
+                  aria-label="Play audio"
+                  title="Play audio"
+                  className="qi-action-btn cursor-pointer rounded-md p-1 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  style={{ color: 'var(--qi-btn-text)' }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.color = 'var(--qi-btn-text-hover)'
+                    e.currentTarget.style.backgroundColor = 'var(--qi-btn-bg-hover)'
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.color = 'var(--qi-btn-text)'
+                    e.currentTarget.style.backgroundColor = 'transparent'
+                  }}
+                >
+                  <Volume2 className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOutputCopy}
+                  aria-label="Copy output"
+                  title="Copy output"
+                  className="qi-action-btn cursor-pointer rounded-md p-1 transition-colors"
+                  style={{ color: 'var(--qi-btn-text)' }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.color = 'var(--qi-btn-text-hover)'
+                    e.currentTarget.style.backgroundColor = 'var(--qi-btn-bg-hover)'
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.color = 'var(--qi-btn-text)'
+                    e.currentTarget.style.backgroundColor = 'transparent'
+                  }}
+                >
+                  {isOutputCopied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          )
+        }
       </div>
     </div>
   )

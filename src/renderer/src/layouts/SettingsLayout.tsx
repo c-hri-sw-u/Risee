@@ -1,5 +1,5 @@
-import type { CSSProperties, ReactElement } from 'react'
-import { Link, Outlet, useLocation } from 'react-router-dom'
+import { useEffect, type CSSProperties, type ReactElement } from 'react'
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Settings2, Globe, ToolCase, PersonStanding } from 'lucide-react'
 import { clsx } from 'clsx'
 import icon from '../assets/icon.png'
@@ -21,6 +21,17 @@ export const SettingsLayout = (): ReactElement => {
     { path: '/settings/process', icon: ToolCase, label: 'Actions' },
     { path: '/settings/profile', icon: PersonStanding, label: 'Profile' }
   ]
+
+  const navigate = useNavigate()
+
+  useEffect(() => {
+    const removeListener = window.electronAPI.onNavigateTo((path) => {
+      navigate(path)
+    })
+    return () => {
+      removeListener()
+    }
+  }, [navigate])
 
   return (
     <div
@@ -80,7 +91,7 @@ export const SettingsLayout = (): ReactElement => {
         style={noDragStyle}
       >
         <div className="h-8 flex items-center" style={dragStyle}>
-          
+
           {/* Title Content */}
           <div className="absolute left-1/2 -translate-x-1/2 flex items-center gap-2" style={noDragStyle}>
             <img src={icon} alt="Risee" className="w-5 h-5 object-contain titlebar-icon" />

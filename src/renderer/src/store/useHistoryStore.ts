@@ -11,15 +11,20 @@ export interface HistoryEntry {
   inputLanguage?: string
   outputLanguage?: string
   createdAt: number
+  deletedAt?: number
 }
 
 interface HistoryState {
   entries: HistoryEntry[]
   processThresholds: Record<string, number>
-  addEntry: (entry: Omit<HistoryEntry, 'id' | 'createdAt'>) => void
+  addEntry: (entry: Omit<HistoryEntry, 'id' | 'createdAt'>) => string
   removeEntry: (id: string) => void
+  restoreEntry: (id: string) => void
+  deleteForever: (id: string) => void
   clearEntries: () => void
+  cleanupTrash: () => void
   setProcessThreshold: (processId: string, threshold: number) => void
+  updateEntry: (id: string, updates: Partial<Omit<HistoryEntry, 'id' | 'createdAt' | 'deletedAt'>>) => void
 }
 
 export const useHistoryStore = create<HistoryState>()(
@@ -36,13 +41,38 @@ export const useHistoryStore = create<HistoryState>()(
         set((state) => ({
           entries: [next, ...state.entries]
         }))
+        return next.id
       },
       clearEntries: () => {
         set({ entries: [] })
       },
       removeEntry: (id) => {
         set((state) => ({
+          entries: state.entries.map((entry) =>
+            entry.id === id ? { ...entry, deletedAt: Date.now() } : entry
+          )
+        }))
+      },
+      restoreEntry: (id) => {
+        set((state) => ({
+          entries: state.entries.map((entry) =>
+            entry.id === id ? { ...entry, deletedAt: undefined } : entry
+          )
+        }))
+      },
+      deleteForever: (id) => {
+        set((state) => ({
           entries: state.entries.filter((entry) => entry.id !== id)
+        }))
+      },
+      cleanupTrash: () => {
+        const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000
+        const now = Date.now()
+        set((state) => ({
+          entries: state.entries.filter((entry) => {
+            if (!entry.deletedAt) return true
+            return now - entry.deletedAt < THIRTY_DAYS_MS
+          })
         }))
       },
       setProcessThreshold: (processId, threshold) => {
@@ -51,6 +81,13 @@ export const useHistoryStore = create<HistoryState>()(
             ...state.processThresholds,
             [processId]: threshold
           }
+        }))
+      },
+      updateEntry: (id, updates) => {
+        set((state) => ({
+          entries: state.entries.map((entry) =>
+            entry.id === id ? { ...entry, ...updates } : entry
+          )
         }))
       }
     }),

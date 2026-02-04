@@ -7,6 +7,7 @@ import { useRef, useState, useEffect } from 'react'
 import { useServiceStore } from '../store/useServiceStore'
 import { useConfigStore } from '../store/useConfigStore'
 import { LanguageValue, TTS_VOICE_MAP } from '../types/language'
+
 import type { LLMService } from '../types/service'
 import {
     normalizeBase64,
@@ -26,8 +27,8 @@ interface TtsResult {
 export interface UseTtsReturn {
     isTtsLoading: boolean
     isTtsInputLoading: boolean
-    handlePlayTts: (text: string, languageValue: LanguageValue) => Promise<void>
-    handlePlayInputTts: (text: string) => Promise<void>
+    handlePlayTts: (text: string, languageValue: LanguageValue) => Promise<string | null>
+    handlePlayInputTts: (text: string) => Promise<string | null>
 }
 
 export function useTts(): UseTtsReturn {
@@ -167,30 +168,67 @@ export function useTts(): UseTtsReturn {
             throw new Error('OpenRouter service is required for TTS. Please add one in Settings → Services.')
         }
 
-        const ttsService = { ...service, model: '@preset/risee-tts' }
         const ttsConfig = languageValue ? TTS_VOICE_MAP[languageValue] : undefined
-        const response = await window.electronAPI.ttsRequest(ttsService, text, ttsConfig)
-        const rawBase64 = response?.audioBase64
-        const debug = (response && typeof response === 'object'
-            ? response
-            : { response }) as Record<string, unknown>
-        if (debug.audioBase64 && typeof debug.audioBase64 === 'string') {
-            debug.audioBase64Length = debug.audioBase64.length
-            debug.audioBase64 = '[omitted]'
+
+        const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
+        const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
+        const url = `${supabaseUrl}/functions/v1/tts`
+
+        if (!supabaseUrl || !anonKey) {
+            return { url: null, debug: { error: 'Missing Supabase Configuration' } }
         }
 
-        if (response?.error) {
-            return { url: null, debug }
-        }
-        if (response?.audioUrl) return { url: response.audioUrl, debug }
-        if (!rawBase64) return { url: null, debug }
-        const format = response.audioFormat || 'mp3'
-        const audioUrl = createAudioUrl(rawBase64, format, response.audioSampleRate)
-        return {
-            url: audioUrl,
-            audioBase64: rawBase64,
-            audioFormat: format,
-            debug
+        try {
+            const res = await fetch(url, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${anonKey}`,
+                    'apikey': anonKey
+                },
+                body: JSON.stringify({
+                    text,
+                    languageCode: ttsConfig?.languageCode,
+                    voiceName: ttsConfig?.voiceName
+                })
+            })
+
+            if (!res.ok) {
+                const text = await res.text()
+                return { url: null, debug: { error: `TTS Request Failed: ${res.status} ${text}` } }
+            }
+
+            const response = await res.json()
+
+            const rawBase64 = response?.audioBase64 || response?.audioContent
+            const debug = (response && typeof response === 'object'
+                ? response
+                : { response }) as Record<string, unknown>
+
+            if (debug.audioBase64 && typeof debug.audioBase64 === 'string') {
+                debug.audioBase64Length = debug.audioBase64.length
+                debug.audioBase64 = '[omitted]'
+            }
+            if (debug.audioContent && typeof debug.audioContent === 'string') {
+                debug.audioContentLength = debug.audioContent.length
+                debug.audioContent = '[omitted]'
+            }
+
+            if (response?.error) {
+                return { url: null, debug }
+            }
+            if (response?.audioUrl) return { url: response.audioUrl, debug }
+            if (!rawBase64) return { url: null, debug }
+            const format = response.audioFormat || 'mp3'
+            const audioUrl = createAudioUrl(rawBase64, format, response.audioSampleRate)
+            return {
+                url: audioUrl,
+                audioBase64: rawBase64,
+                audioFormat: format,
+                debug
+            }
+        } catch (e: any) {
+            return { url: null, debug: { error: e.message || 'Network Error' } }
         }
     }
 
@@ -198,8 +236,8 @@ export function useTts(): UseTtsReturn {
         return `${languageValue ?? 'auto'}::${text}`
     }
 
-    const handlePlayTts = async (text: string, languageValue: LanguageValue): Promise<void> => {
-        if (!text.trim() || isTtsLoading) return
+    const handlePlayTts = async (text: string, languageValue: LanguageValue): Promise<string | null> => {
+        if (!text.trim() || isTtsLoading) return null
         setIsTtsLoading(true)
         try {
             const cacheKey = getTtsCacheKey(text, languageValue)
@@ -208,7 +246,7 @@ export function useTts(): UseTtsReturn {
                 if (cached.url) {
                     await playAudioUrl(cached.url, cached.audioBase64, cached.audioFormat)
                 }
-                return
+                return null
             }
 
             let pending = ttsPendingRef.current.get(cacheKey)
@@ -216,24 +254,35 @@ export function useTts(): UseTtsReturn {
                 pending = fetchTtsUrl(text, languageValue)
                 ttsPendingRef.current.set(cacheKey, pending)
             }
-            if (!pending) return
+            if (!pending) return null
             const result = await pending
             ttsPendingRef.current.delete(cacheKey)
+
+            if (result.debug?.error) {
+                const err = result.debug.error as any
+                return err.message || JSON.stringify(err)
+            }
+
+            if (!result.url) {
+                return 'No audio URL returned'
+            }
+
             if (!ttsCacheRef.current.has(cacheKey)) {
                 ttsCacheRef.current.set(cacheKey, result)
             }
-            if (result.url) {
-                await playAudioUrl(result.url, result.audioBase64, result.audioFormat)
-            }
+
+            await playAudioUrl(result.url, result.audioBase64, result.audioFormat)
+            return null
         } catch (err: any) {
             console.error('TTS Error:', err)
+            return err.message || 'Unknown TTS Error'
         } finally {
             setIsTtsLoading(false)
         }
     }
 
-    const handlePlayInputTts = async (text: string): Promise<void> => {
-        if (!text.trim() || isTtsInputLoading) return
+    const handlePlayInputTts = async (text: string): Promise<string | null> => {
+        if (!text.trim() || isTtsInputLoading) return null
         setIsTtsInputLoading(true)
         try {
             // Detect language from the input text, fallback to native language
@@ -245,7 +294,7 @@ export function useTts(): UseTtsReturn {
                 if (cached.url) {
                     await playAudioUrl(cached.url, cached.audioBase64, cached.audioFormat)
                 }
-                return
+                return null
             }
 
             let pending = ttsPendingRef.current.get(cacheKey)
@@ -253,17 +302,28 @@ export function useTts(): UseTtsReturn {
                 pending = fetchTtsUrl(text, languageValue)
                 ttsPendingRef.current.set(cacheKey, pending)
             }
-            if (!pending) return
+            if (!pending) return null
             const result = await pending
             ttsPendingRef.current.delete(cacheKey)
+
+            if (result.debug?.error) {
+                const err = result.debug.error as any
+                return err.message || JSON.stringify(err)
+            }
+
+            if (!result.url) {
+                return 'No audio URL returned'
+            }
+
             if (!ttsCacheRef.current.has(cacheKey)) {
                 ttsCacheRef.current.set(cacheKey, result)
             }
-            if (result.url) {
-                await playAudioUrl(result.url, result.audioBase64, result.audioFormat)
-            }
+
+            await playAudioUrl(result.url, result.audioBase64, result.audioFormat)
+            return null
         } catch (err: any) {
             console.error('TTS Input Error:', err)
+            return err.message || 'Unknown TTS Input Error'
         } finally {
             setIsTtsInputLoading(false)
         }

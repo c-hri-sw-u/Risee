@@ -99,6 +99,10 @@ export const useConfigStore = create<ConfigState>()(
 
         delete next.targetLanguage
 
+        if (typeof next.reviewPanelEntryLimit !== 'number') {
+          next.reviewPanelEntryLimit = 5
+        }
+
         if (hasWrapper) return { ...(raw as Record<string, unknown>), state: next }
         return next
       }

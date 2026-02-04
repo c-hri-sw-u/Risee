@@ -4,14 +4,14 @@ import { useConfigStore } from '../store/useConfigStore'
 import { useProcessStore } from '../store/useProcessStore'
 import { detectLanguageByScript } from '../utils/languageUtils'
 import { useTts } from '../hooks/useTts'
-import { Volume2 } from 'lucide-react'
+import { Volume2, Trash2 } from 'lucide-react'
 import eyesClosed from '../assets/eyes_closed.png'
 import eyesOpened from '../assets/eyes_opened.png'
 const FONT_SIZE_CLASS = 'text-xs'
 
 export default function ReviewPanel(): ReactElement {
   const {
-    reviewPanelEntryLimit: entryLimit,
+    reviewPanelEntryLimit: entryLimit = 5,
     reviewPanelToolbarCollapsed: isToolbarCollapsed,
     reviewPanelSelectedProcessId,
     setReviewPanelEntryLimit: setEntryLimit,
@@ -21,6 +21,7 @@ export default function ReviewPanel(): ReactElement {
   const [isHovered, setIsHovered] = useState(false)
   const [isMoveHovered, setIsMoveHovered] = useState(false)
   const history = useHistoryStore((state) => state.entries)
+  const removeEntry = useHistoryStore((state) => state.removeEntry)
   const processThresholds = useHistoryStore((state) => state.processThresholds)
   const setProcessThreshold = useHistoryStore((state) => state.setProcessThreshold)
   const processes = useProcessStore((state) => state.processes)
@@ -93,7 +94,7 @@ export default function ReviewPanel(): ReactElement {
 
 
   const uniqueProcesses = useMemo(() => {
-    const processes = new Set(history.map((item) => item.processId).filter(Boolean))
+    const processes = new Set(history.filter(item => !item.deletedAt).map((item) => item.processId).filter(Boolean))
     return Array.from(processes).sort()
   }, [history])
 
@@ -101,6 +102,7 @@ export default function ReviewPanel(): ReactElement {
     if (reviewPanelSelectedProcessId && uniqueProcesses.includes(reviewPanelSelectedProcessId)) {
       return reviewPanelSelectedProcessId
     }
+    if (uniqueProcesses.includes('translate')) return 'translate'
     return uniqueProcesses.length > 0 ? uniqueProcesses[0] : undefined
   }, [uniqueProcesses, reviewPanelSelectedProcessId])
 
@@ -109,6 +111,9 @@ export default function ReviewPanel(): ReactElement {
 
   const allEligibleHistory = useMemo(() => {
     return history.filter((item) => {
+      // Exclude deleted items
+      if (item.deletedAt) return false
+
       const threshold = currentProcessId ? (processThresholds[currentProcessId] || 30) : 30
       const isLengthEligible = item.input.length < threshold && item.output.length < threshold
       if (!currentProcessId) return isLengthEligible
@@ -211,7 +216,7 @@ export default function ReviewPanel(): ReactElement {
             {/* process selector */}
             {!isToolbarCollapsed && (
               <div
-                className="flex items-center justify-center rounded-full gap-0.5 text-[12px] font-medium shadow-sm select-none"
+                className="flex items-center justify-center rounded-full gap-0.5 text-[12px] font-medium shadow-[var(--rv-card-shadow)] select-none"
                 onMouseEnter={() => setIsMoveHovered(true)}
                 onMouseLeave={() => setIsMoveHovered(false)}
                 style={{
@@ -264,7 +269,7 @@ export default function ReviewPanel(): ReactElement {
             >
               {/* number of entries */}
               <div
-                className="flex items-center justify-center rounded-full gap-0.5 text-[12px] font-medium shadow-sm select-none"
+                className="flex items-center justify-center rounded-full gap-0.5 text-[12px] font-medium shadow-[var(--rv-card-shadow)] select-none"
                 onMouseEnter={() => setIsMoveHovered(true)}
                 onMouseLeave={() => setIsMoveHovered(false)}
                 style={{
@@ -305,7 +310,7 @@ export default function ReviewPanel(): ReactElement {
 
               {/* threshold */}
               <div
-                className="flex items-center justify-center rounded-full gap-0.5 text-[12px] font-medium shadow-sm select-none"
+                className="flex items-center justify-center rounded-full gap-0.5 text-[12px] font-medium shadow-[var(--rv-card-shadow)] select-none"
                 onMouseEnter={() => setIsMoveHovered(true)}
                 onMouseLeave={() => setIsMoveHovered(false)}
                 style={{
@@ -347,6 +352,37 @@ export default function ReviewPanel(): ReactElement {
             </div>
           )}
 
+          {/* third row */}
+          {!isToolbarCollapsed && (
+            <div
+              className="flex justify-between w-full gap-1"
+              onMouseEnter={() => setIsMoveHovered(true)}
+              onMouseLeave={() => setIsMoveHovered(false)}
+            >
+              {/* History Button (Left) */}
+              <button
+                className="flex items-center justify-center rounded-full px-2 py-0.5 text-[12px] font-medium shadow-[var(--rv-card-shadow)] cursor-pointer select-none transition-colors hover:bg-[var(--rv-btn-bg-hover)] text-[var(--rv-pill-text-selected)] bg-[var(--rv-pill-bg)] border border-[var(--rv-pill-border)]"
+                onClick={() => window.electronAPI.openHistoryWindow()}
+                style={{
+                  ...({ WebkitAppRegion: 'no-drag' } as any)
+                }}
+              >
+                🕑 History
+              </button>
+
+              {/* Settings Button (Right) */}
+              <button
+                className="flex items-center justify-center rounded-full px-2 py-0.5 text-[12px] font-medium shadow-[var(--rv-card-shadow)] cursor-pointer select-none transition-colors hover:bg-[var(--rv-btn-bg-hover)] text-[var(--rv-pill-text-selected)] bg-[var(--rv-pill-bg)] border border-[var(--rv-pill-border)]"
+                onClick={() => window.electronAPI.openSettingsWindow()}
+                style={{
+                  ...({ WebkitAppRegion: 'no-drag' } as any)
+                }}
+              >
+                ⚙️ Settings
+              </button>
+            </div>
+          )}
+
         </div>
 
 
@@ -359,7 +395,10 @@ export default function ReviewPanel(): ReactElement {
               <div key={item.id} className={`flex flex-col justify-center ${FONT_SIZE_CLASS} gap-0 rounded-lg bg-transparent ${isLeftSide ? 'items-start' : 'items-end'} group`}>
                 <div className={`flex items-start w-full ${isLeftSide ? 'flex-row' : 'flex-row-reverse'}`}>
                   <div
-                    className="flex items-start relative overflow-hidden text-[var(--rv-card-text)] bg-[var(--rv-card-bg)] shadow-sm rounded px-1.5 py-1 font-medium w-fit group/text cursor-pointer"
+                    className="flex items-start relative overflow-hidden text-[var(--rv-card-text)] bg-[var(--rv-card-bg)] rounded px-1.5 py-1 font-medium w-fit group/text cursor-pointer"
+                    style={{
+                      boxShadow: 'var(--rv-card-shadow)',
+                    }}
                     title={item.input}
                     onMouseEnter={nativeLanguage === inputLang ? () => setIsMoveHovered(true) : undefined}
                     onMouseLeave={nativeLanguage === inputLang ? () => setIsMoveHovered(false) : undefined}
@@ -374,7 +413,7 @@ export default function ReviewPanel(): ReactElement {
                     {item.input}
                   </div>
                   <button
-                    className="flex items-center justify-center p-1.5 bg-[var(--rv-action-btn-bg)] shadow-sm rounded cursor-pointer text-[var(--rv-action-btn-text)] hover:transition-colors hover:bg-[var(--rv-btn-bg-hover)]"
+                    className="flex items-center justify-center p-1.5 bg-[var(--rv-action-btn-bg)] shadow-[var(--rv-card-shadow)] rounded cursor-pointer text-[var(--rv-action-btn-text)] hover:transition-colors hover:bg-[var(--rv-btn-bg-hover)]"
                     onMouseEnter={() => setIsMoveHovered(true)}
                     onMouseLeave={() => setIsMoveHovered(false)}
                     onClick={() => handlePlayTts(item.input, (item.inputLanguage || 'en') as any)}
@@ -382,11 +421,23 @@ export default function ReviewPanel(): ReactElement {
                   >
                     <Volume2 size={12} />
                   </button>
+                  <button
+                    className="flex items-center justify-center p-1.5 bg-[var(--rv-action-btn-bg-secondary)] shadow-[var(--rv-card-shadow)] rounded cursor-pointer text-[var(--rv-action-btn-text)] hover:transition-colors hover:bg-[var(--rv-btn-bg-hover)]"
+                    onMouseEnter={() => setIsMoveHovered(true)}
+                    onMouseLeave={() => setIsMoveHovered(false)}
+                    onClick={() => removeEntry(item.id)}
+                    style={{ ...({ WebkitAppRegion: 'no-drag' } as any) }}
+                  >
+                    <Trash2 size={12} />
+                  </button>
                 </div>
 
                 <div className={`flex items-start w-full ${isLeftSide ? 'flex-row' : 'flex-row-reverse'}`}>
                   <div
-                    className="flex items-start relative overflow-hidden text-[var(--rv-card-text)] bg-[var(--rv-card-bg)] shadow-sm rounded px-1.5 py-1 font-medium w-fit group/text cursor-pointer"
+                    className="flex items-start relative overflow-hidden text-[var(--rv-card-text)] bg-[var(--rv-card-bg)] rounded px-1.5 py-1 font-medium w-fit group/text cursor-pointer"
+                    style={{
+                      boxShadow: 'var(--rv-card-shadow)',
+                    }}
                     title={item.output}
                     onMouseEnter={nativeLanguage === outputLang ? () => setIsMoveHovered(true) : undefined}
                     onMouseLeave={nativeLanguage === outputLang ? () => setIsMoveHovered(false) : undefined}
@@ -402,7 +453,7 @@ export default function ReviewPanel(): ReactElement {
                     {item.output}
                   </div>
                   <button
-                    className="flex items-center justify-center p-1.5 bg-[var(--rv-action-btn-bg)] shadow-sm rounded cursor-pointer text-[var(--rv-action-btn-text)] hover:transition-colors hover:bg-[var(--rv-btn-bg-hover)]"
+                    className="flex items-center justify-center p-1.5 bg-[var(--rv-action-btn-bg)] shadow-[var(--rv-card-shadow)] rounded cursor-pointer text-[var(--rv-action-btn-text)] hover:transition-colors hover:bg-[var(--rv-btn-bg-hover)]"
                     onMouseEnter={() => setIsMoveHovered(true)}
                     onMouseLeave={() => setIsMoveHovered(false)}
                     onClick={() => handlePlayTts(item.output, (item.outputLanguage || 'en') as any)}
@@ -418,6 +469,6 @@ export default function ReviewPanel(): ReactElement {
           <div className={`text-gray-400 ${FONT_SIZE_CLASS} text-center py-2`}>No recent short history</div>
         )}
       </div>
-    </div>
+    </div >
   )
 }

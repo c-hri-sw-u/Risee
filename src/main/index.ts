@@ -12,7 +12,7 @@ import {
   globalShortcut,
   screen
 } from 'electron'
-import { join } from 'path'
+import { join, resolve } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 // import icon from '../../resources/icon.png?asset'
 import trayIcon from '../../resources/iconTemplate.png?asset'
@@ -47,6 +47,34 @@ const loadEnv = (): void => {
 }
 
 loadEnv()
+
+// Use the same scheme as defined in electron-builder.yml
+const PROTOCOL = 'risee'
+
+// Register protocol
+if (process.defaultApp) {
+  if (process.argv.length >= 2) {
+    app.setAsDefaultProtocolClient(PROTOCOL, process.execPath, [resolve(process.argv[1])])
+  }
+} else {
+  app.setAsDefaultProtocolClient(PROTOCOL)
+}
+
+const sendDeepLink = (url: string): void => {
+  // We can broadcast to all windows or pick specific ones.
+  // Ideally, we focus the 'login' window if it exists, otherwise settings/history.
+  // For now, let's broadcast to all, and the renderer can decide if it cares.
+  BrowserWindow.getAllWindows().forEach((win) => {
+    if (!win.isDestroyed()) {
+      win.webContents.send('deep-link', url)
+      // Also ensure the app is focused
+      if (win.isVisible()) {
+        if (win.isMinimized()) win.restore()
+        win.focus()
+      }
+    }
+  })
+}
 
 app.commandLine.appendSwitch('disable-pinch')
 
@@ -86,9 +114,12 @@ if (is.dev) {
 
 
 
-function createSettingsWindow(): void {
+function createSettingsWindow(subPath?: string): void {
   if (settingsWindow && !settingsWindow.isDestroyed()) {
     settingsWindow.focus()
+    if (subPath) {
+      settingsWindow.webContents.send('navigate-to', `/settings/${subPath}`)
+    }
     return
   }
 
@@ -113,10 +144,12 @@ function createSettingsWindow(): void {
 
   lockZoom(settingsWindow)
 
+  const hash = subPath ? `#/settings/${subPath}` : '#/settings'
+
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
-    settingsWindow.loadURL(`${process.env['ELECTRON_RENDERER_URL']}#/settings`)
+    settingsWindow.loadURL(`${process.env['ELECTRON_RENDERER_URL']}${hash}`)
   } else {
-    settingsWindow.loadFile(join(__dirname, '../renderer/index.html'), { hash: 'settings' })
+    settingsWindow.loadFile(join(__dirname, '../renderer/index.html'), { hash: hash.replace('#', '') })
   }
 
   settingsWindow.on('ready-to-show', () => {
@@ -129,6 +162,8 @@ function createSettingsWindow(): void {
 
   })
 }
+
+
 
 function createQuickInputWindow(): void {
   if (quickInputWindow && !quickInputWindow.isDestroyed()) {
@@ -423,8 +458,7 @@ app.whenReady().then(() => {
   })
 
   // createWindow() // Legacy Home window removed in favor of native menu
-  createTray()
-  createReviewWindow()
+
 
   // IPC Handlers
   ipcMain.handle('check-accessibility', (_, prompt: boolean = false) => {
@@ -459,8 +493,8 @@ app.whenReady().then(() => {
     return app.getLoginItemSettings().openAtLogin
   })
 
-  ipcMain.handle('open-settings-window', () => {
-    createSettingsWindow()
+  ipcMain.handle('open-settings-window', (_, subPath?: string) => {
+    createSettingsWindow(subPath)
     // Hide the main popup window
   })
 
@@ -581,194 +615,45 @@ app.whenReady().then(() => {
     return [0, 0]
   })
 
+  let loginWindow: BrowserWindow | null = null
+
+  ipcMain.handle('open-login-window', () => {
+    if (loginWindow && !loginWindow.isDestroyed()) {
+      loginWindow.focus()
+      return
+    }
+
+    loginWindow = new BrowserWindow({
+      width: 400,
+      height: 600,
+      show: false,
+      autoHideMenuBar: true,
+      webPreferences: {
+        preload: join(__dirname, '../preload/index.js'),
+        sandbox: false
+      }
+    })
+
+    if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
+      loginWindow.loadURL(`${process.env['ELECTRON_RENDERER_URL']}#/login`)
+    } else {
+      loginWindow.loadFile(join(__dirname, '../renderer/index.html'), { hash: 'login' })
+    }
+
+    loginWindow.on('ready-to-show', () => {
+      loginWindow?.show()
+    })
+
+    // Close login window on successful signal if needed, or user closes it manually
+  })
+
   ipcMain.handle('review-panel-set-position', (_, x: number, y: number) => {
     if (reviewWindow && !reviewWindow.isDestroyed()) {
       reviewWindow.setPosition(Math.round(x), Math.round(y))
     }
   })
 
-  ipcMain.handle('llm-request', async (_, service: any, messages: any[]) => {
-    loadEnv()
-    const { provider, apiKey, baseUrl, model } = service
-    const resolvedApiKey = provider === 'openrouter' ? (process.env.OPENROUTER_API_KEY || apiKey) : apiKey
 
-    if (!resolvedApiKey) {
-      const searched = getEnvPaths().join(', ')
-      return {
-        error: {
-          message: `API Key is missing. Set OPENROUTER_API_KEY in .env or environment. Searched: ${searched}`
-        }
-      }
-    }
-
-    let url = 'https://api.openai.com/v1/chat/completions'
-
-    if (provider === 'openrouter') {
-      url = 'https://openrouter.ai/api/v1/chat/completions'
-    } else if (provider === 'custom' && baseUrl) {
-      url = `${baseUrl}/chat/completions`
-    } else if (provider === 'deepseek') {
-      url = 'https://api.deepseek.com/chat/completions'
-    }
-
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${resolvedApiKey}`
-    }
-
-    const body = JSON.stringify({
-      model,
-      messages,
-      temperature: 0.3
-    })
-
-    const controller = new AbortController()
-    const timeoutMs = 60000
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
-
-    try {
-      const response = await fetch(url, {
-        method: 'POST',
-        headers,
-        body,
-        signal: controller.signal
-      })
-
-      if (!response.ok) {
-        const errorBody = await response.text().catch(() => '')
-        const summary = `API request failed with status ${response.status}`
-        const detail = errorBody ? `\n${errorBody}` : ''
-        return {
-          error: {
-            message: `${summary}${detail}`,
-            status: response.status,
-            body: errorBody
-          }
-        }
-      }
-
-      const data = (await response.json()) as any
-      const content = data.choices?.[0]?.message?.content || ''
-
-      return {
-        content,
-        usage: data.usage
-      }
-    } catch (error: any) {
-      const message =
-        error?.name === 'AbortError'
-          ? 'Request timed out after 30s. Please check OpenRouter status or network.'
-          : error.message || 'Unknown LLM Error'
-      console.error('LLM Call Error:', error)
-      throw new Error(message)
-    } finally {
-      clearTimeout(timeoutId)
-    }
-  })
-
-  ipcMain.handle(
-    'tts-request',
-    async (
-      _,
-      _service: any,
-      text: string,
-      ttsConfig?: { languageCode?: string; voiceName?: string }
-    ) => {
-      loadEnv()
-      const apiKey = process.env.GOOGLE_CLOUD_TTS_API_KEY || process.env.GOOGLE_TTS_API_KEY
-      if (!apiKey) {
-        const searched = getEnvPaths().join(', ')
-        return {
-          error: {
-            message: `API Key is missing. Set GOOGLE_CLOUD_TTS_API_KEY in .env or environment. Searched: ${searched}`
-          }
-        }
-      }
-
-      const trimmed = String(text ?? '').trim()
-      if (!trimmed) {
-        return {
-          error: {
-            message: 'Text to synthesize is empty.'
-          }
-        }
-      }
-
-      const hasCjk = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/.test(trimmed)
-      const fallbackLanguageCode = hasCjk ? 'cmn-CN' : 'en-US'
-      const fallbackVoiceName = hasCjk ? 'cmn-CN-Wavenet-A' : 'en-US-Wavenet-F'
-      const languageCode = ttsConfig?.languageCode || fallbackLanguageCode
-      const voiceName =
-        ttsConfig?.voiceName ?? (ttsConfig?.languageCode ? undefined : fallbackVoiceName)
-
-      const url = `https://texttospeech.googleapis.com/v1/text:synthesize?key=${apiKey}`
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json'
-      }
-      const voice = voiceName ? { languageCode, name: voiceName } : { languageCode }
-      const body = JSON.stringify({
-        input: { text: trimmed },
-        voice,
-        audioConfig: {
-          audioEncoding: 'MP3'
-        }
-      })
-
-      const controller = new AbortController()
-      const timeoutMs = 60000
-      const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
-
-      try {
-        const response = await fetch(url, {
-          method: 'POST',
-          headers,
-          body,
-          signal: controller.signal
-        })
-
-        if (!response.ok) {
-          const errorBody = (await response.json().catch(() => null)) as any
-          const message =
-            errorBody?.error?.message ||
-            `API request failed with status ${response.status}`
-          return {
-            error: {
-              message
-            }
-          }
-        }
-
-        const data = (await response.json()) as any
-        const audioContent = data?.audioContent
-        if (!audioContent) {
-          return {
-            error: {
-              message: 'No audio data returned from TTS service.'
-            }
-          }
-        }
-
-        return {
-          audioBase64: audioContent,
-          audioFormat: 'mp3',
-          languageCode,
-          voiceName: voiceName ?? null
-        }
-      } catch (error: any) {
-        const message =
-          error?.name === 'AbortError'
-            ? `Request timed out after ${Math.round(timeoutMs / 1000)}s. Please check Google TTS status or network.`
-            : error.message || 'Unknown TTS Error'
-        console.error('TTS Call Error:', error)
-        return {
-          error: {
-            message
-          }
-        }
-      } finally {
-        clearTimeout(timeoutId)
-      }
-    })
 
   // Storage IPC
   const storePath = app.getPath('userData')
@@ -841,12 +726,46 @@ app.whenReady().then(() => {
     // Fallback: if failed to register, do nothing
   }
 
+  createTray()
+  createReviewWindow()
+
   app.on('activate', () => {
     // On macOS it's common to re-create a window in the app when the
     // dock icon is clicked and there are no other windows open.
     // if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
+
+  // Handle open-url (macOS)
+  app.on('open-url', (event, url) => {
+    event.preventDefault()
+    // It's possible this fires before windows are created if app wasn't running.
+    // In that case, we might need to store it and send it later.
+    // But since `whenReady` is fired, usually windows are creating.
+    console.log('[Main] open-url:', url)
+    sendDeepLink(url)
+  })
 })
+
+const gotTheLock = app.requestSingleInstanceLock()
+
+if (!gotTheLock) {
+  app.quit()
+} else {
+  app.on('second-instance', (event, commandLine) => {
+    // Someone tried to run a second instance, we should focus our window.
+    if (settingsWindow && !settingsWindow.isDestroyed()) {
+      if (settingsWindow.isMinimized()) settingsWindow.restore()
+      settingsWindow.focus()
+    }
+
+    // Find the protocol url in commandLine (Windows/Linux)
+    const url = commandLine.find(arg => arg.startsWith(PROTOCOL + '://'))
+    if (url) {
+      console.log('[Main] second-instance url:', url)
+      sendDeepLink(url)
+    }
+  })
+}
 
 // Quit when all windows are closed, except on macOS. There, it's common
 // for applications and their menu bar to stay active until the user quits
