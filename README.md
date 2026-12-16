@@ -23,7 +23,13 @@ Risee has no account and no server. You bring an API key for OpenRouter, OpenAI,
 
 ## Install
 
-[Download the DMG](https://github.com/c-hri-sw-u/Risee/releases/latest), open it and drag Risee into Applications. It needs macOS 14 or later and a Mac with Apple silicon. Releases are signed and notarized, and Risee updates itself when you say so.
+[Download the DMG](https://github.com/c-hri-sw-u/Risee/releases/latest), open it and drag Risee into Applications. Or with [Homebrew](https://brew.sh):
+
+```bash
+brew install --cask c-hri-sw-u/risee/risee
+```
+
+It needs macOS 14 or later and a Mac with Apple silicon. Releases are signed and notarized, and Risee updates itself when you say so.
 
 ## Start
 
