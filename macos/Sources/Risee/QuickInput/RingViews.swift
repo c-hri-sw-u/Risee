@@ -54,22 +54,30 @@ struct CapsuleView: View, Animatable {
                           style: StrokeStyle(lineWidth: QI.capsuleHeight, lineCap: .round, lineJoin: .round))
 
             let center = start + length / 2
-            if spec.kind.isUpright {
-                let p = ring.point(at: center).point
-                switch spec.kind {
-                case .edit, .languageEdit:
-                    ctx.draw(Text(Image(systemName: "gearshape")).font(.system(size: 11, weight: .bold))
-                        .foregroundColor(textColor), at: p, anchor: .center)
-                case .close:
-                    ctx.draw(Text("❌").font(.system(size: 10)), at: CGPoint(x: p.x, y: p.y + 0.5), anchor: .center)
-                default:
-                    ctx.draw(Text(spec.label).font(.system(size: 12)), at: CGPoint(x: p.x, y: p.y + 0.5), anchor: .center)
+            let flip = autoFlip && PathText.isOnBottom(ring: ring, offset: center)
+            var labelCenter = center
+            if let symbol = spec.symbol {
+                var at = center
+                if !spec.label.isEmpty {
+                    // Symbol first, then the label, along the reading direction.
+                    let direction: CGFloat = flip ? -1 : 1
+                    let labelWidth = TextMetrics.width(spec.label, font: spec.font)
+                    let content = QI.symbolAdvance + labelWidth
+                    at = center + direction * (-content / 2 + QI.symbolAdvance / 2 - 1.5)
+                    labelCenter = center + direction * (content / 2 - labelWidth / 2)
                 }
-            } else {
-                let flip = autoFlip && PathText.isOnBottom(ring: ring, offset: center)
+                // On its own a symbol stays upright; next to a label it follows the ring like the text.
+                let (p, angle) = ring.point(at: at)
+                var c = ctx
+                c.translateBy(x: p.x, y: p.y)
+                if !spec.label.isEmpty { c.rotate(by: .radians(flip ? angle + .pi : angle)) }
+                c.draw(Text(Image(systemName: symbol)).font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(textColor), at: .zero, anchor: .center)
+            }
+            if !spec.label.isEmpty {
                 ctx.withCGContext { cg in
                     PathText.draw(spec.label, font: spec.font, color: NSColor(textColor).cgColor,
-                                  ring: ring, centerOffset: center, flipped: flip, in: cg)
+                                  ring: ring, centerOffset: labelCenter, flipped: flip, in: cg)
                 }
             }
         }

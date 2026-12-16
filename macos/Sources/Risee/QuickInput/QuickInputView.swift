@@ -75,14 +75,14 @@ struct QuickInputView: View {
                 let colors = processColors(cap, p)
                 CapsuleView(ring: pRing, start: cap.start, length: cap.length, spec: cap.spec,
                             fill: colors.fill, textColor: colors.text, glow: colors.fill,
-                            autoFlip: cap.spec.kind == .instruction)
+                            autoFlip: cap.spec.kind == .instruction || cap.spec.symbol == "arrow.counterclockwise")
             }
 
             ForEach(layout.languages) { cap in
                 let colors = languageColors(cap, p)
                 CapsuleView(ring: lRing, start: cap.start, length: cap.length, spec: cap.spec,
                             fill: colors.fill, textColor: colors.text, glow: colors.fill,
-                            autoFlip: cap.spec.kind == .language)
+                            autoFlip: cap.spec.kind == .language || cap.spec.symbol == "arrow.counterclockwise")
                     .transition(.opacity)
             }
 

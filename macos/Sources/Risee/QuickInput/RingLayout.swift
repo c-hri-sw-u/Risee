@@ -24,6 +24,8 @@ enum QI {
     static let minBoxHeight: CGFloat = 40
     static let maxBoxHeight: CGFloat = 106
     static let iconCapsuleLength: CGFloat = 16 + 2 * 12
+    static let pageArrowLength: CGFloat = 36
+    static let symbolAdvance: CGFloat = 16     // a symbol and the gap before its label
     static let eps: CGFloat = 0.5
 
     static let capsuleFont = NSFont.systemFont(ofSize: 12, weight: .medium)
@@ -36,12 +38,14 @@ enum CapsuleKind: Equatable {
     var isTool: Bool { [.edit, .pin, .drag, .close].contains(self) }
     /// Drawn upright at the capsule centre instead of following the path.
     var isUpright: Bool { [.pin, .drag, .close, .edit, .languageEdit].contains(self) }
+    var isPage: Bool { [.pageControl, .languagePage].contains(self) }
 }
 
 struct CapsuleSpec: Identifiable, Equatable {
     let id: String
     let label: String
     let kind: CapsuleKind
+    var symbol: String? = nil   // SF Symbol, drawn before the label (if any)
     var font: NSFont { kind == .instruction ? QI.instructionFont : QI.capsuleFont }
 }
 
@@ -64,10 +68,11 @@ enum TextMetrics {
     }
 
     static func capsuleLength(_ spec: CapsuleSpec) -> CGFloat {
-        switch spec.kind {
-        case .close, .edit, .languageEdit: return QI.iconCapsuleLength
-        default: return max(width(spec.label, font: spec.font) + QI.capsulePaddingX * 2, QI.capsuleHeight)
+        if spec.symbol != nil && spec.label.isEmpty {
+            return spec.kind.isPage ? QI.pageArrowLength : QI.iconCapsuleLength
         }
+        let symbol = spec.symbol == nil ? 0 : QI.symbolAdvance
+        return max(symbol + width(spec.label, font: spec.font) + QI.capsulePaddingX * 2, QI.capsuleHeight)
     }
 }
 

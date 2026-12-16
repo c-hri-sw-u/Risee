@@ -135,7 +135,7 @@ struct EyeView: View {
         HStack(spacing: 4) {
             eyeButton(collapsed: collapsed)
             if collapsed {
-                Text("👈 Click to Unfold Toolbar")
+                (Text(Image(systemName: "hand.point.left.fill")) + Text(" Click to Unfold Toolbar"))
                     .font(.system(size: 10, weight: .medium))
                     .lineLimit(1).minimumScaleFactor(0.8)
                     .padding(.horizontal, 6).padding(.vertical, 4)
@@ -144,13 +144,13 @@ struct EyeView: View {
                     .transition(.scale.combined(with: .opacity))
             } else {
                 pill {
-                    PillButton(title: "<", hover: p.hover) { cycleProcess(-1) }
+                    PillButton(symbol: "chevron.left", help: "Previous action", hover: p.hover) { cycleProcess(-1) }
                     HStack(spacing: 3) {
                         Text(model.action(id: currentProcessId)?.icon ?? "")
                         Text(processName).lineLimit(1).truncationMode(.tail)
                     }
                     .frame(maxWidth: 100)
-                    PillButton(title: ">", hover: p.hover) { cycleProcess(1) }
+                    PillButton(symbol: "chevron.right", help: "Next action", hover: p.hover) { cycleProcess(1) }
                 }
             }
             Spacer(minLength: 0)
@@ -160,21 +160,21 @@ struct EyeView: View {
         if !collapsed {
             HStack(spacing: 4) {
                 pill {
-                    PillButton(title: "-", hover: p.hover, disabled: model.config.eyeEntryLimit <= 1) {
+                    PillButton(symbol: "minus", help: "Show fewer", hover: p.hover, disabled: model.config.eyeEntryLimit <= 1) {
                         let effective = min(model.config.eyeEntryLimit, eligible.count)
                         model.config.eyeEntryLimit = max(1, effective - 1)
                     }
-                    Text("👁️ \(shown.count)")
-                    PillButton(title: "+", hover: p.hover, disabled: model.config.eyeEntryLimit >= eligible.count) {
+                    PillLabel(symbol: "eye", text: "\(shown.count)").help("Number of entries shown")
+                    PillButton(symbol: "plus", help: "Show more", hover: p.hover, disabled: model.config.eyeEntryLimit >= eligible.count) {
                         if model.config.eyeEntryLimit < eligible.count { model.config.eyeEntryLimit += 1 }
                     }
                 }
                 pill {
-                    PillButton(title: "-", hover: p.hover, disabled: threshold <= 10) {
+                    PillButton(symbol: "minus", help: "Shorter texts only", hover: p.hover, disabled: threshold <= 10) {
                         if let pid = currentProcessId { model.config.processThresholds[pid] = max(10, threshold - 10) }
                     }
-                    Text("🚧 \(threshold)")
-                    PillButton(title: "+", hover: p.hover) {
+                    PillLabel(symbol: "textformat.size", text: "\(threshold)").help("Longest text shown, in characters")
+                    PillButton(symbol: "plus", help: "Allow longer texts", hover: p.hover) {
                         if let pid = currentProcessId { model.config.processThresholds[pid] = threshold + 10 }
                     }
                 }
@@ -183,9 +183,9 @@ struct EyeView: View {
             .modifier(interactive("row2"))
 
             HStack {
-                pill { PillButton(title: "🕑 History", hover: p.hover) { state.onOpenHistory() } }
+                pill { PillButton(symbol: "clock", title: "History", hover: p.hover) { state.onOpenHistory() } }
                 Spacer()
-                pill { PillButton(title: "⚙️ Settings", hover: p.hover) { state.onOpenSettings() } }
+                pill { PillButton(symbol: "gearshape", title: "Settings", hover: p.hover) { state.onOpenSettings() } }
             }
             .modifier(interactive("row3"))
         }
@@ -306,8 +306,22 @@ private struct EyeIcon: View {
     }
 }
 
+private struct PillLabel: View {
+    let symbol: String
+    let text: String
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol).font(.system(size: 10, weight: .semibold))
+            Text(text)
+        }
+        .fixedSize()
+    }
+}
+
 private struct PillButton: View {
-    let title: String
+    let symbol: String
+    var title: String? = nil
+    var help: String = ""
     let hover: Color
     var disabled = false
     let action: () -> Void
@@ -315,14 +329,22 @@ private struct PillButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title)
-                .padding(.horizontal, 8).padding(.vertical, 2)
+            Group {
+                if let title {
+                    PillLabel(symbol: symbol, text: title)
+                } else {
+                    Image(systemName: symbol).font(.system(size: 9, weight: .bold)).frame(width: 8, height: 15)
+                }
+            }
+                .padding(.horizontal, title == nil ? 7 : 8).padding(.vertical, 2)
                 .background(Capsule().fill(isHover && !disabled ? hover : .clear))
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .disabled(disabled)
         .opacity(disabled ? 0.2 : 1)
+        .help(help)
+        .accessibilityLabel(title ?? help)
         .onHover { isHover = $0 }
     }
 }

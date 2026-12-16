@@ -95,16 +95,16 @@ final class QuickInputState {
         }
         if processPageCount > 1 {
             specs += [
-                CapsuleSpec(id: Self.pagePrev, label: "←", kind: .pageControl),
-                CapsuleSpec(id: Self.pageHome, label: "↺ \(processPage + 1)/\(processPageCount)", kind: .pageControl),
-                CapsuleSpec(id: Self.pageNext, label: "→", kind: .pageControl)
+                CapsuleSpec(id: Self.pagePrev, label: "", kind: .pageControl, symbol: "chevron.left"),
+                CapsuleSpec(id: Self.pageHome, label: "\(processPage + 1)/\(processPageCount)", kind: .pageControl, symbol: "arrow.counterclockwise"),
+                CapsuleSpec(id: Self.pageNext, label: "", kind: .pageControl, symbol: "chevron.right")
             ]
         }
         specs += [
-            CapsuleSpec(id: Self.editId, label: "⚙", kind: .edit),
-            CapsuleSpec(id: Self.pinId, label: "📌", kind: .pin),
-            CapsuleSpec(id: Self.dragId, label: "🖐️", kind: .drag),
-            CapsuleSpec(id: Self.closeId, label: "", kind: .close),
+            CapsuleSpec(id: Self.editId, label: "", kind: .edit, symbol: "gearshape"),
+            CapsuleSpec(id: Self.pinId, label: "", kind: .pin, symbol: isPinned ? "pin.fill" : "pin"),
+            CapsuleSpec(id: Self.dragId, label: "", kind: .drag, symbol: "hand.raised"),
+            CapsuleSpec(id: Self.closeId, label: "", kind: .close, symbol: "xmark"),
             CapsuleSpec(id: Self.instructionId,
                         label: "Return ⏎: Run  |  ⌥ + Arrows: Navigate |  Esc: Close / Go Back",
                         kind: .instruction)
@@ -123,12 +123,12 @@ final class QuickInputState {
         var specs = ids.map { CapsuleSpec(id: $0, label: Language.label(for: $0), kind: .language) }
         if languagePageCount > 1 {
             specs += [
-                CapsuleSpec(id: Self.langPrev, label: "←", kind: .languagePage),
-                CapsuleSpec(id: Self.langHome, label: "↺ \(languagePage + 1)/\(languagePageCount)", kind: .languagePage),
-                CapsuleSpec(id: Self.langNext, label: "→", kind: .languagePage)
+                CapsuleSpec(id: Self.langPrev, label: "", kind: .languagePage, symbol: "chevron.left"),
+                CapsuleSpec(id: Self.langHome, label: "\(languagePage + 1)/\(languagePageCount)", kind: .languagePage, symbol: "arrow.counterclockwise"),
+                CapsuleSpec(id: Self.langNext, label: "", kind: .languagePage, symbol: "chevron.right")
             ]
         }
-        specs.append(CapsuleSpec(id: Self.langEdit, label: "⚙", kind: .languageEdit))
+        specs.append(CapsuleSpec(id: Self.langEdit, label: "", kind: .languageEdit, symbol: "gearshape"))
         return specs
     }
 
