@@ -29,6 +29,12 @@ final class AppModel {
             ElectronImporter.importIfAvailable(into: self)
             save(config, to: "config")
         }
+        if config.defaultActionsVersion < 1 {
+            actions = Action.addingNewDefaults(to: actions.map(\.upToDate))
+            config.defaultActionsVersion = 1
+            save(actions, to: "actions")
+            save(config, to: "config")
+        }
         cleanupTrash()
     }
 

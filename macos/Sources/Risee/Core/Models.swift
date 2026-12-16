@@ -76,17 +76,76 @@ struct Action: Codable, Identifiable, Hashable {
     var addToHistory: Bool
     var isPreset: Bool?
 
+    // "Content" and "Target Language" are the headings LLMClient.buildMessages puts before the text.
     static let defaults: [Action] = [
-        .init(id: "translate", name: "Translate", icon: "🔤",
-              prompt: "Translate the following text into the user's language. Output only the translated text.",
-              addToHistory: true, isPreset: true),
-        .init(id: "summarize", name: "Summarize", icon: "🚀",
-              prompt: "Summarize the following text efficiently.",
-              addToHistory: true, isPreset: true),
-        .init(id: "polish", name: "Polish", icon: "💅",
-              prompt: "Polish the following text to make it more professional and fluent.",
-              addToHistory: true, isPreset: true)
+        .init(id: "translate", name: "Translate", icon: "🔤", prompt: """
+            You are a professional translator. Translate the Content into the Target Language.
+            - Keep the meaning, tone and level of formality. It should read as if a native speaker wrote it, not word for word.
+            - Keep line breaks, lists, Markdown, code, URLs, names and numbers as they are.
+            - Output only the translation, with no notes, quotes or explanations.
+            """, addToHistory: true, isPreset: true),
+        .init(id: "summarize", name: "Summarize", icon: "🚀", prompt: """
+            Summarize the Content in the Target Language.
+            - Start with a one-sentence takeaway.
+            - Then add up to 5 short bullet points covering the key facts, numbers, decisions and action items.
+            - If the Content is short, one sentence is enough.
+            - Don't add anything that isn't in the Content. Output only the summary.
+            """, addToHistory: true, isPreset: true),
+        .init(id: "polish", name: "Polish", icon: "💅", prompt: """
+            Edit the Content so it reads clearly and naturally in the Target Language.
+            - Fix grammar, spelling, punctuation and awkward phrasing.
+            - Keep the author's meaning, voice and level of formality. Don't make it longer or more flowery.
+            - Keep formatting, names and technical terms.
+            - Output only the revised text.
+            """, addToHistory: true, isPreset: true),
+        .init(id: "explain", name: "Explain", icon: "💡", prompt: """
+            Explain the Content to a language learner. Write the explanation in the Target Language.
+            - First give a natural translation.
+            - Then, in short bullet points, explain idioms, slang, grammar points or cultural references a learner might miss.
+            - Skip anything obvious. Keep it brief.
+            """, addToHistory: true, isPreset: true),
+        .init(id: "reply", name: "Reply", icon: "💬", prompt: """
+            Write a short, natural reply to the Content in the Target Language, matching its tone and formality. Output only the reply.
+            """, addToHistory: true, isPreset: true),
+        .init(id: "email", name: "Email", icon: "✉️", prompt: """
+            Turn the Content into a ready-to-send email in the Target Language.
+            - The Content may be rough notes, bullet points or a draft in any language.
+            - Write a clear subject line first, as "Subject: …", then a blank line, then the email.
+            - Use a greeting and sign-off that fit the context; if no names are given, use a neutral greeting and leave the sign-off name as [Your name].
+            - Keep it concise and polite, at the level of formality the Content suggests (default: professional but friendly).
+            - Don't invent facts, dates or commitments that aren't in the Content. Output only the email.
+            """, addToHistory: true, isPreset: true)
     ]
+
+    /// The default this action started as. The Electron app's IDs for two of them were different.
+    var original: Action? {
+        let known = ["translation": "translate", "summarization": "summarize"][id] ?? id
+        return Self.defaults.first { $0.id == known }
+    }
+
+    /// The prompts of earlier versions. One that was never edited moves on to the current default.
+    private static let retiredPrompts: Set<String> = [
+        "Translate the following text into the user's language. Output only the translated text.",
+        "Summarize the following text efficiently.",
+        "Polish the following text to make it more professional and fluent."
+    ]
+
+    var upToDate: Action {
+        guard let original, Self.retiredPrompts.contains(prompt) else { return self }
+        var new = self
+        new.prompt = original.prompt
+        return new
+    }
+
+    /// Defaults that came later, for people who already have a list. One that resembles an action they
+    /// made themselves ("Explanation" for "Explain") is left out; Settings still offers it.
+    static func addingNewDefaults(to actions: [Action]) -> [Action] {
+        func stem(_ a: Action) -> String { String(a.name.lowercased().prefix(5)) }
+        return actions + defaults.filter { d in
+            ["explain", "reply", "email"].contains(d.id)
+                && !actions.contains { $0.original?.id == d.id || stem($0) == stem(d) }
+        }
+    }
 }
 
 // MARK: - History
@@ -255,6 +314,8 @@ struct AppConfig: Codable {
 
     var provider: ProviderSettings = .init()
     var speech: SpeechSettings = .init()
+    /// Which set of default actions the list has been offered, so that deleted ones stay deleted.
+    var defaultActionsVersion = 0
 
     init() {}
 
@@ -276,6 +337,7 @@ struct AppConfig: Codable {
         processThresholds = (try? c.decode([String: Int].self, forKey: .processThresholds)) ?? d.processThresholds
         provider = (try? c.decode(ProviderSettings.self, forKey: .provider)) ?? d.provider
         if provider.model.isEmpty || provider.model == provider.kind.retiredDefault { provider.model = provider.kind.defaultModel }
+        defaultActionsVersion = (try? c.decode(Int.self, forKey: .defaultActionsVersion)) ?? 0
         speech = (try? c.decode(SpeechSettings.self, forKey: .speech)) ?? d.speech
         speech.systemVoices = speech.systemVoices.filter { !SystemVoices.isNovelty($0.value) }
     }

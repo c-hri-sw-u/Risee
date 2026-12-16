@@ -577,6 +577,7 @@ struct ActionsPane: View {
     private var model: AppModel { .shared }
     @State private var selection: String?
     @State private var pendingDelete: Action?
+    @State private var pendingReset: Action?
 
     var body: some View {
         HStack(alignment: .top, spacing: 20) {
@@ -596,6 +597,16 @@ struct ActionsPane: View {
             Button("Cancel", role: .cancel) {}.keyboardShortcut(.defaultAction)
         } message: { _ in
             Text("You can't undo this. Results already saved in History stay there.")
+        }
+        .alert("Replace the instructions of “\(pendingReset?.name ?? "")”?",
+               isPresented: Binding(get: { pendingReset != nil }, set: { if !$0 { pendingReset = nil } }),
+               presenting: pendingReset) { action in
+            Button("Replace", role: .destructive) {
+                if let original = action.original { edit(action.id) { $0.prompt = original.prompt } }
+            }
+            Button("Cancel", role: .cancel) {}.keyboardShortcut(.defaultAction)
+        } message: { _ in
+            Text("Your own instructions for this action will be lost. The icon and the name stay.")
         }
     }
 
@@ -628,7 +639,16 @@ struct ActionsPane: View {
             Divider()
             ListButtonBar(canRemove: selectedIndex != nil && model.actions.count > 1,
                           addHelp: "Add Action", removeHelp: "Delete Action",
-                          add: { add() }, remove: { askToDelete(selection) })
+                          remove: { askToDelete(selection) }) {
+                Button("New Action") { add(Action(id: UUID().uuidString.lowercased(), name: "New Action", icon: "✨",
+                                                  prompt: "", addToHistory: true, isPreset: false)) }
+                let missing = Action.defaults.filter { d in !model.actions.contains { $0.original?.id == d.id } }
+                if !missing.isEmpty {
+                    Section("Defaults") {
+                        ForEach(missing) { d in Button("\(d.icon ?? "") \(d.name)") { add(d) } }
+                    }
+                }
+            }
         }
         .fieldBox()
     }
@@ -654,7 +674,14 @@ struct ActionsPane: View {
                 }
             }
             VStack(alignment: .leading, spacing: 6) {
-                Text("Instructions")
+                HStack {
+                    Text("Instructions")
+                    Spacer()
+                    if let original = action.original, original.prompt != action.prompt {
+                        Button("Use Default…") { pendingReset = action }.controlSize(.small)
+                            .help("Replace these instructions with the ones that come with Risee")
+                    }
+                }
                 TextEditor(text: field(action, \.prompt))
                     .font(.body)
                     .scrollContentBackground(.hidden)
@@ -686,9 +713,7 @@ struct ActionsPane: View {
 
     private var selectedIndex: Int? { model.actions.firstIndex { $0.id == selection } }
 
-    private func add() {
-        let a = Action(id: UUID().uuidString.lowercased(), name: "New Action", icon: "✨",
-                       prompt: "", addToHistory: true, isPreset: false)
+    private func add(_ a: Action) {
         model.actions.append(a)
         selection = a.id
     }
