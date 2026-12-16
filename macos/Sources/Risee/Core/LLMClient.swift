@@ -86,19 +86,26 @@ enum LLMClient {
     }
 
     static func send(_ req: URLRequest) async throws -> [String: Any] {
+        let (data, _) = try await sendData(req)
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+    }
+
+    /// For answers that are not JSON, such as audio. Errors still are.
+    static func sendData(_ req: URLRequest) async throws -> (Data, HTTPURLResponse) {
         var req = req
         req.timeoutInterval = 60
         let (data, response) = try await URLSession.shared.data(for: req)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        guard let http = response as? HTTPURLResponse else { throw LLMError.emptyResponse }
+        let status = http.statusCode
         guard (200..<300).contains(status) else {
+            let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
             let err = json["error"] as? [String: Any]
             let message = (err?["message"] as? String)
                 ?? (json["error"] as? String)
                 ?? String(data: data, encoding: .utf8) ?? ""
             throw LLMError.http(status, message)
         }
-        return json
+        return (data, http)
     }
 
     /// Same prompt shape as the Electron app's buildTranslationMessages.

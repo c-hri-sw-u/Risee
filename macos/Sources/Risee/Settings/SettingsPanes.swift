@@ -202,7 +202,6 @@ struct APIKeysPane: View {
 /// The voice that reads text aloud: built into macOS, or Google Cloud with the user's own key.
 private struct ReadAloudForm: View {
     private var model: AppModel { .shared }
-    @State private var keyDraft = ""
     @State private var voicesVersion = 0
 
     private var languages: [String] {
@@ -212,39 +211,37 @@ private struct ReadAloudForm: View {
 
     var body: some View {
         @Bindable var model = model
-        let cloud = model.config.speech.provider == .googleCloud
+        let provider = model.config.speech.provider
+        let cloud = provider != .system
         Form {
             Section {
                 Picker("Provider", selection: $model.config.speech.provider) {
                     ForEach(SpeechProvider.allCases) { Text($0.displayName).tag($0) }
                 }
-                if cloud {
-                    LabeledContent("API key") {
-                        HStack {
-                            SecureField("API key", text: $keyDraft, prompt: Text("Paste your key"))
-                                .labelsHidden()
-                                .textFieldStyle(.roundedBorder)
-                                .onChange(of: keyDraft) { _, v in
-                                    Keychain.setKey(v, account: Keychain.googleSpeech)
-                                    Speech.shared.clearError()
-                                }
-                            Link("Get a key", destination: URL(string: "https://console.cloud.google.com/apis/credentials")!)
-                                .font(.callout)
-                        }
-                    }
+                switch provider {
+                case .system: EmptyView()
+                case .openRouter:
+                    SpeechKeyField(account: ProviderKind.openRouter.rawValue, page: ProviderKind.openRouter.keyPageURL)
+                        .id(provider)
+                    LabeledContent("Model") { SpeechModelPicker() }
+                case .googleCloud:
+                    SpeechKeyField(account: Keychain.googleSpeech,
+                                   page: URL(string: "https://console.cloud.google.com/apis/credentials"))
+                        .id(provider)
                 }
             } footer: {
-                Text(cloud
-                     ? "Text you have read aloud is sent to Google with your own key, which is stored in your Mac's Keychain. The key's project needs the Cloud Text-to-Speech API turned on. If Google can't be reached, a macOS voice reads instead."
-                     : "Free, works offline and needs no key.")
-                    .foregroundStyle(.secondary)
+                Text(Self.about(provider)).foregroundStyle(.secondary)
             }
 
             Section {
                 ForEach(languages, id: \.self) { id in
                     LabeledContent(Language.label(for: id)) {
                         HStack {
-                            if !cloud { voicePicker(id) }
+                            switch provider {
+                            case .system: voicePicker(id)
+                            case .openRouter: SpeechVoicePicker(languageId: id)
+                            case .googleCloud: EmptyView()
+                            }
                             SampleButton(languageId: id)
                         }
                     }
@@ -269,10 +266,20 @@ private struct ReadAloudForm: View {
             }
         }
         .formStyle(.grouped)
-        .onAppear { keyDraft = Keychain.key(account: Keychain.googleSpeech) ?? "" }
         .onReceive(NotificationCenter.default.publisher(for: AVSpeechSynthesizer.availableVoicesDidChangeNotification)
             .receive(on: DispatchQueue.main)) { _ in voicesVersion += 1 }
         .onChange(of: model.config.speech) { _, _ in Speech.shared.stop(); Speech.shared.clearError() }
+    }
+
+    private static func about(_ provider: SpeechProvider) -> String {
+        switch provider {
+        case .system:
+            return "Free, works offline and needs no key."
+        case .openRouter:
+            return "This is the same OpenRouter key as under Actions. Text you have read aloud is sent to OpenRouter and billed to your account. If it can't be reached, a macOS voice reads instead."
+        case .googleCloud:
+            return "Text you have read aloud is sent to Google with your own key, which is stored in your Mac's Keychain. The key's project needs the Cloud Text-to-Speech API turned on. If Google can't be reached, a macOS voice reads instead."
+        }
     }
 
     @ViewBuilder
@@ -306,6 +313,110 @@ private struct ReadAloudForm: View {
     }
 }
 
+private struct SpeechKeyField: View {
+    let account: String
+    let page: URL?
+    @State private var draft = ""
+    @State private var saved = ""
+
+    var body: some View {
+        LabeledContent("API key") {
+            HStack {
+                SecureField("API key", text: $draft, prompt: Text("Paste your key"))
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .onChange(of: draft) { _, v in
+                        guard v != saved else { return }
+                        saved = v
+                        Keychain.setKey(v, account: account)
+                        Speech.shared.clearError()
+                    }
+                if let page { Link("Get a key", destination: page).font(.callout) }
+            }
+        }
+        .onAppear {
+            saved = Keychain.key(account: account) ?? ""
+            draft = saved
+        }
+    }
+}
+
+/// A button that shows the current choice and opens a searchable list.
+private struct SearchButton: View {
+    let title: String
+    let prompt: String
+    let items: [SearchItem]
+    let selected: String?
+    let onPick: (String) -> Void
+    @State private var open = false
+
+    var body: some View {
+        Button { open = true } label: {
+            HStack(spacing: 4) {
+                Text(title).lineLimit(1).truncationMode(.middle)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold))
+            }
+        }
+        .popover(isPresented: $open, arrowEdge: .bottom) {
+            SearchList(prompt: prompt, items: items, selected: selected, allowsCustom: true) { id in
+                onPick(id)
+                open = false
+            }
+        }
+    }
+}
+
+private struct SpeechModelPicker: View {
+    private var model: AppModel { .shared }
+    private var catalog: SpeechCatalog { .shared }
+
+    var body: some View {
+        let chosen = model.config.speech.openRouterModel
+        VStack(alignment: .trailing, spacing: 4) {
+            SearchButton(title: chosen, prompt: "Search, or type a model ID", items: items, selected: chosen) {
+                model.config.speech.openRouterModel = $0
+            }
+            if let error = catalog.error {
+                note("Couldn't load the list: \(error)")
+            } else if catalog.models != nil, catalog.model(chosen) == nil {
+                note("This model isn't in OpenRouter's list. It may have been retired.")
+            }
+        }
+        .task { await catalog.load() }
+    }
+
+    private var items: [SearchItem] {
+        let best = OpenRouterSpeech.defaultModel
+        return [SearchItem(id: best.id, title: best.id, detail: best.name, badge: "Recommended")]
+            + (catalog.models ?? []).filter { $0.id != best.id }.map { SearchItem(id: $0.id, title: $0.id, detail: $0.name) }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.caption).foregroundStyle(.orange).lineLimit(2).help(text)
+    }
+}
+
+private struct SpeechVoicePicker: View {
+    let languageId: String
+    private var model: AppModel { .shared }
+
+    var body: some View {
+        let speech = model.config.speech
+        let details = SpeechCatalog.shared.model(speech.openRouterModel)
+            ?? (speech.openRouterModel == OpenRouterSpeech.defaultModel.id ? OpenRouterSpeech.defaultModel : nil)
+        let key = OpenRouterSpeech.voiceKey(model: speech.openRouterModel, languageId: languageId)
+        let chosen = speech.openRouterVoices[key]
+        let automatic = details.flatMap { OpenRouterSpeech.automaticVoice($0, languageId: languageId) }
+        SearchButton(title: chosen ?? automatic.map { "Automatic: \($0)" } ?? "Automatic",
+                     prompt: "Search, or type a voice ID",
+                     items: [SearchItem(id: "", title: "Automatic", detail: automatic)]
+                        + (details?.voices ?? []).map { SearchItem(id: $0, title: $0) },
+                     selected: chosen ?? "") {
+            model.config.speech.openRouterVoices[key] = $0.isEmpty ? nil : $0
+        }
+    }
+}
+
 /// Says the name of the language in that language.
 private struct SampleButton: View {
     let languageId: String
@@ -324,7 +435,6 @@ private struct SampleButton: View {
 /// Shows the chosen model and opens the provider's own list of models to choose another.
 struct ModelPicker: View {
     let apiKey: String
-    @State private var open = false
     private var model: AppModel { .shared }
     private var catalog: ModelCatalog { .shared }
 
@@ -334,19 +444,9 @@ struct ModelPicker: View {
         let loading = catalog.isLoading(settings)
         VStack(alignment: .trailing, spacing: 4) {
             HStack(spacing: 6) {
-                Button { open = true } label: {
-                    HStack(spacing: 4) {
-                        Text(settings.model.isEmpty ? "Choose…" : settings.model).lineLimit(1).truncationMode(.middle)
-                        Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold))
-                    }
-                }
-                .popover(isPresented: $open, arrowEdge: .bottom) {
-                    SearchList(prompt: "Search, or type a model ID", items: Self.items(list, kind: settings.kind),
-                               selected: settings.model, allowsCustom: true) { id in
-                        model.config.provider.model = id
-                        open = false
-                    }
-                }
+                SearchButton(title: settings.model.isEmpty ? "Choose…" : settings.model,
+                             prompt: "Search, or type a model ID", items: Self.items(list, kind: settings.kind),
+                             selected: settings.model) { model.config.provider.model = $0 }
                 if loading {
                     ProgressView().controlSize(.small).frame(width: 20)
                 } else {

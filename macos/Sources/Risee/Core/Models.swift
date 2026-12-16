@@ -193,11 +193,12 @@ struct ProviderSettings: Codable, Hashable {
 // MARK: - Reading aloud
 
 enum SpeechProvider: String, Codable, CaseIterable, Identifiable {
-    case system, googleCloud
+    case system, openRouter, googleCloud
     var id: String { rawValue }
     var displayName: String {
         switch self {
         case .system: return "macOS Voices"
+        case .openRouter: return "OpenRouter"
         case .googleCloud: return "Google Cloud"
         }
     }
@@ -206,6 +207,19 @@ enum SpeechProvider: String, Codable, CaseIterable, Identifiable {
 struct SpeechSettings: Codable, Hashable {
     var provider: SpeechProvider = .system
     var systemVoices: [String: String] = [:]   // language id → voice identifier; none = pick the best
+    var openRouterModel: String = OpenRouterSpeech.defaultModel.id
+    var openRouterVoices: [String: String] = [:]   // "model|language id" → voice; none = pick one
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = SpeechSettings()
+        provider = (try? c.decode(SpeechProvider.self, forKey: .provider)) ?? d.provider
+        systemVoices = (try? c.decode([String: String].self, forKey: .systemVoices)) ?? d.systemVoices
+        openRouterModel = (try? c.decode(String.self, forKey: .openRouterModel)) ?? d.openRouterModel
+        openRouterVoices = (try? c.decode([String: String].self, forKey: .openRouterVoices)) ?? d.openRouterVoices
+    }
 }
 
 // MARK: - App configuration

@@ -2,7 +2,7 @@ import AVFoundation
 import NaturalLanguage
 import SwiftUI
 
-/// Reads text aloud, with the voices built into macOS or with the user's own Google Cloud key.
+/// Reads text aloud, with the voices built into macOS or with the user's own OpenRouter or Google Cloud key.
 @MainActor
 @Observable
 final class Speech: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
@@ -73,13 +73,13 @@ final class Speech: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         stop()
         playingId = id
         let language = languageId ?? LanguageDetect.detect(trimmed)
-        guard AppModel.shared.config.speech.provider == .googleCloud else {
+        guard AppModel.shared.config.speech.provider != .system else {
             speakWithSystemVoice(trimmed, languageId: language)
             return
         }
         loading = Task { @MainActor in
             do {
-                let audio = try await googleAudio(trimmed, languageId: language)
+                let audio = try await cloudAudio(trimmed, languageId: language)
                 guard !Task.isCancelled else { return }
                 let player = try AVAudioPlayer(data: audio)
                 player.delegate = self
@@ -95,14 +95,36 @@ final class Speech: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         }
     }
 
-    // MARK: Google Cloud
+    // MARK: Cloud voices
 
-    private func googleAudio(_ text: String, languageId: String?) async throws -> Data {
-        let cacheKey = "\(languageId ?? "")|\(text)" as NSString
-        if let hit = cache.object(forKey: cacheKey) { return hit as Data }
-        guard let key = Keychain.key(account: Keychain.googleSpeech) else { throw SpeechError.missingKey }
-        let audio = try await GoogleSpeech.synthesize(text, languageId: languageId, key: key)
-        cache.setObject(audio as NSData, forKey: cacheKey)
+    private func cloudAudio(_ text: String, languageId: String?) async throws -> Data {
+        let settings = AppModel.shared.config.speech
+        guard settings.provider == .openRouter else {
+            return try await cached("google|\(languageId ?? "")|\(text)") {
+                guard let key = Keychain.key(account: Keychain.googleSpeech) else { throw SpeechError.missingKey("Google Cloud") }
+                return try await GoogleSpeech.synthesize(text, languageId: languageId, key: key)
+            }
+        }
+        guard let key = Keychain.apiKey(for: .openRouter) else { throw SpeechError.missingKey("OpenRouter") }
+        let model = await openRouterModel(settings.openRouterModel)
+        let voice = settings.openRouterVoices[OpenRouterSpeech.voiceKey(model: model.id, languageId: languageId)]
+            ?? OpenRouterSpeech.automaticVoice(model, languageId: languageId)
+        return try await cached("\(model.id)|\(voice ?? "")|\(text)") {
+            try await OpenRouterSpeech.synthesize(text, model: model, voice: voice, key: key)
+        }
+    }
+
+    /// The default model's details are built in. Others are looked up for their voices and formats.
+    private func openRouterModel(_ id: String) async -> SpeechModel {
+        if id == OpenRouterSpeech.defaultModel.id { return OpenRouterSpeech.defaultModel }
+        await SpeechCatalog.shared.load()
+        return SpeechCatalog.shared.model(id) ?? SpeechModel(id: id, voices: [], formats: [])
+    }
+
+    private func cached(_ key: String, _ make: () async throws -> Data) async throws -> Data {
+        if let hit = cache.object(forKey: key as NSString) { return hit as Data }
+        let audio = try await make()
+        cache.setObject(audio as NSData, forKey: key as NSString)
         return audio
     }
 
@@ -124,11 +146,11 @@ final class Speech: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
 }
 
 enum SpeechError: LocalizedError {
-    case missingKey, noAudio
+    case missingKey(String), noAudio
     var errorDescription: String? {
         switch self {
-        case .missingKey: return "No Google Cloud key. Add one in Settings → API Keys → Read Aloud."
-        case .noAudio: return "Google Cloud returned no audio."
+        case .missingKey(let provider): return "No \(provider) key. Add one in Settings → API Keys → Read Aloud."
+        case .noAudio: return "The provider returned no audio."
         }
     }
 }
