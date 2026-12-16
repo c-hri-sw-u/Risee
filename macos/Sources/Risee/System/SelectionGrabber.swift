@@ -16,9 +16,20 @@ enum SelectionGrabber {
         }
     }
 
+    /// The shortcut's own keys (⇧⌥) are usually still down here; posting ⌘C then would reach the
+    /// other app as ⌘⇧C or ⌘⌥C. Returns false if they are still held after a second.
+    private static func waitForModifierRelease() async -> Bool {
+        let held: CGEventFlags = [.maskShift, .maskAlternate, .maskControl, .maskCommand]
+        for _ in 0..<66 {
+            if CGEventSource.flagsState(.combinedSessionState).isDisjoint(with: held) { return true }
+            try? await Task.sleep(nanoseconds: 15_000_000)
+        }
+        return false
+    }
+
     /// Returns newly selected text, or nil if nothing new was copied.
     static func copySelection() async -> String? {
-        guard isTrusted else { return nil }
+        guard isTrusted, await waitForModifierRelease() else { return nil }
         let pb = NSPasteboard.general
         let before = pb.changeCount
 

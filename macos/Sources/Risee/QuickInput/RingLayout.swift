@@ -27,7 +27,7 @@ enum QI {
     static let eps: CGFloat = 0.5
 
     static let capsuleFont = NSFont.systemFont(ofSize: 12, weight: .medium)
-    static let instructionFont = NSFont.systemFont(ofSize: 10, weight: .medium)
+    static let instructionFont = NSFont.systemFont(ofSize: 10, weight: .regular)
 }
 
 enum CapsuleKind: Equatable {

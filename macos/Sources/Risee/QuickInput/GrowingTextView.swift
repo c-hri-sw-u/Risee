@@ -6,7 +6,8 @@ final class KeyTextView: NSTextView {
     var onBlur: (() -> Void)?
 
     override func keyDown(with event: NSEvent) {
-        if onKey?(event) == true { return }
+        // While an input method is composing (e.g. Pinyin), Return, Esc and arrows belong to it.
+        if !hasMarkedText(), onKey?(event) == true { return }
         super.keyDown(with: event)
     }
 
@@ -23,9 +24,6 @@ struct GrowingTextView: NSViewRepresentable {
     @Binding var height: CGFloat
     var textColor: NSColor
     var font: NSFont = .systemFont(ofSize: 14)
-    var minHeight: CGFloat = QI.minBoxHeight
-    var maxHeight: CGFloat = QI.maxBoxHeight
-    var verticalInset: CGFloat = 10
     var focusToken: Int = 0
     var selectAllOnFocus: Bool = false
     var onKey: ((NSEvent) -> Bool)? = nil
@@ -48,7 +46,7 @@ struct GrowingTextView: NSViewRepresentable {
         tv.font = font
         tv.textColor = textColor
         tv.insertionPointColor = textColor
-        tv.textContainerInset = NSSize(width: 0, height: verticalInset)
+        tv.textContainerInset = NSSize(width: 0, height: BoxMetrics.verticalInset)
         tv.textContainer?.lineFragmentPadding = 0
         tv.textContainer?.widthTracksTextView = true
         tv.isVerticallyResizable = true
@@ -71,7 +69,7 @@ struct GrowingTextView: NSViewRepresentable {
         tv.onBlur = onBlur
         tv.textColor = textColor
         tv.insertionPointColor = textColor
-        if tv.string != text {
+        if tv.string != text, !tv.hasMarkedText() {
             tv.string = text
         }
         context.coordinator.measure()
@@ -98,14 +96,44 @@ struct GrowingTextView: NSViewRepresentable {
         }
 
         func measure() {
-            guard let tv = textView, let lm = tv.layoutManager, let tc = tv.textContainer else { return }
-            lm.ensureLayout(for: tc)
-            let used = lm.usedRect(for: tc).height
-            let natural = used + parent.verticalInset * 2 + 6
-            let h = min(max(parent.minHeight, natural.rounded(.up)), parent.maxHeight)
+            guard let tv = textView else { return }
+            let h = BoxMetrics.height(of: tv.string, font: parent.font)
             if abs(h - parent.height) > 0.5 {
                 DispatchQueue.main.async { self.parent.height = h }
             }
         }
+    }
+}
+
+/// Height of the input/output boxes as a pure function of the text.
+///
+/// A tall box stacks its buttons and so gives the text more width. Measuring the live text view fed
+/// that back into the height: some texts wrap to 3 lines when narrow (→ tall) but 2 when wide
+/// (→ short), and the box flipped between the two forever. Here the narrow width alone decides.
+enum BoxMetrics {
+    static let verticalInset: CGFloat = 10
+    static let leadingPadding: CGFloat = 16
+    static let tallThreshold: CGFloat = 65
+
+    static func isTall(_ height: CGFloat) -> Bool { height > tallThreshold }
+    static func trailingPadding(tall: Bool) -> CGFloat { tall ? 48 : 80 }
+
+    static func height(of text: String, font: NSFont) -> CGFloat {
+        let narrow = naturalHeight(of: text, font: font, tall: false)
+        guard isTall(narrow) else { return max(QI.minBoxHeight, narrow) }
+        let wide = naturalHeight(of: text, font: font, tall: true)
+        return min(max(wide, tallThreshold + 1), QI.maxBoxHeight)
+    }
+
+    private static func naturalHeight(of text: String, font: NSFont, tall: Bool) -> CGFloat {
+        let width = QI.frameWidth - leadingPadding - trailingPadding(tall: tall)
+        let storage = NSTextStorage(string: text, attributes: [.font: font])
+        let container = NSTextContainer(size: NSSize(width: width, height: .greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        let layout = NSLayoutManager()
+        layout.addTextContainer(container)
+        storage.addLayoutManager(layout)
+        layout.ensureLayout(for: container)
+        return (layout.usedRect(for: container).height + verticalInset * 2 + 6).rounded(.up)
     }
 }

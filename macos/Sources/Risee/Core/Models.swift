@@ -170,6 +170,8 @@ enum Appearance: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+enum EyeEdge: String, Codable { case left, right }
+
 struct AppConfig: Codable {
     var appearance: Appearance = .system
     var nativeLanguage: String = "chineseSimplified"
@@ -180,7 +182,8 @@ struct AppConfig: Codable {
     var eyeEntryLimit: Int = 5
     var eyeToolbarCollapsed: Bool = false
     var eyeSelectedProcessId: String?
-    var eyeOrigin: CGPoint?          // bottom-left origin in screen coordinates
+    var eyeTopLeft: CGPoint?         // screen coordinates; the top edge stays put when the height changes
+    var eyeEdge: EyeEdge?            // collapsed against this side of the screen
     var processThresholds: [String: Int] = [:]
 
     var provider: ProviderSettings = .init()
@@ -199,7 +202,8 @@ struct AppConfig: Codable {
         eyeEntryLimit = (try? c.decode(Int.self, forKey: .eyeEntryLimit)) ?? d.eyeEntryLimit
         eyeToolbarCollapsed = (try? c.decode(Bool.self, forKey: .eyeToolbarCollapsed)) ?? d.eyeToolbarCollapsed
         eyeSelectedProcessId = try? c.decode(String.self, forKey: .eyeSelectedProcessId)
-        eyeOrigin = try? c.decode(CGPoint.self, forKey: .eyeOrigin)
+        eyeTopLeft = try? c.decode(CGPoint.self, forKey: .eyeTopLeft)
+        eyeEdge = try? c.decode(EyeEdge.self, forKey: .eyeEdge)
         processThresholds = (try? c.decode([String: Int].self, forKey: .processThresholds)) ?? d.processThresholds
         provider = (try? c.decode(ProviderSettings.self, forKey: .provider)) ?? d.provider
     }

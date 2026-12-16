@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         quickInput.openSettings = { [weak self] pane in self?.settings.show(pane: pane) }
+        setupMainMenu()
         setupStatusItem()
         applyAppearance()
         observeAppearance()
@@ -47,6 +48,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if Keychain.apiKey(for: model.config.provider.kind) == nil {
             settings.show(pane: "apiKeys")
         }
+    }
+
+    // MARK: Main menu
+
+    /// A menu bar app shows no main menu, but AppKit still routes ⌘V, ⌘C, ⌘Z… through it.
+    /// Without one, those shortcuts do nothing in text fields (e.g. pasting an API key).
+    private func setupMainMenu() {
+        NSApp.mainMenu = Self.makeMainMenu(settingsTarget: self, settingsAction: #selector(openSettings))
+    }
+
+    static func makeMainMenu(settingsTarget: AnyObject?, settingsAction: Selector?) -> NSMenu {
+        func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem {
+            let menu = NSMenu(title: title)
+            items.forEach(menu.addItem)
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.submenu = menu
+            return item
+        }
+
+        let settings = NSMenuItem(title: "Settings…", action: settingsAction, keyEquivalent: ",")
+        settings.target = settingsTarget
+        let redo = NSMenuItem(title: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+
+        let main = NSMenu()
+        main.addItem(submenu("Risee", [
+            settings,
+            .separator(),
+            NSMenuItem(title: "Quit Risee", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        ]))
+        main.addItem(submenu("Edit", [
+            NSMenuItem(title: "Undo", action: Selector(("undo:")), keyEquivalent: "z"),
+            redo,
+            .separator(),
+            NSMenuItem(title: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x"),
+            NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c"),
+            NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v"),
+            NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        ]))
+        main.addItem(submenu("Window", [
+            NSMenuItem(title: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        ]))
+        return main
     }
 
     // MARK: Menu bar

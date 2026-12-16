@@ -233,7 +233,7 @@ private struct TextBox: View {
     let onBlur: (() -> Void)?
 
     var body: some View {
-        let tall = height > 65
+        let tall = BoxMetrics.isTall(height)
         let radius = min(24, height / 2)
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -244,8 +244,8 @@ private struct TextBox: View {
             GrowingTextView(text: $text, height: $height, textColor: NSColor(palette.inputText),
                             focusToken: focusToken, selectAllOnFocus: selectAllOnFocus,
                             onKey: onKey, onBlur: onBlur)
-                .padding(.leading, 16)
-                .padding(.trailing, tall ? 48 : 80)
+                .padding(.leading, BoxMetrics.leadingPadding)
+                .padding(.trailing, BoxMetrics.trailingPadding(tall: tall))
                 .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
 
             if let placeholder {

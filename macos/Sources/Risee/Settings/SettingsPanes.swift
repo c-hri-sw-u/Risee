@@ -213,7 +213,6 @@ struct ActionsPane: View {
     @State private var selection: String?
 
     var body: some View {
-        @Bindable var model = model
         HSplitView {
             VStack(spacing: 0) {
                 List(selection: $selection) {
@@ -241,15 +240,15 @@ struct ActionsPane: View {
             .frame(minWidth: 160, idealWidth: 180, maxWidth: 220)
 
             Group {
-                if let i = selectedIndex {
+                if let action = model.action(id: selection) {
                     Form {
                         TextField("Icon", text: Binding(
-                            get: { model.actions[i].icon ?? "" },
-                            set: { model.actions[i].icon = String($0.prefix(2)) }))
-                        TextField("Name", text: $model.actions[i].name)
-                        Toggle("Save results to history", isOn: $model.actions[i].addToHistory)
+                            get: { model.action(id: action.id)?.icon ?? "" },
+                            set: { icon in edit(action.id) { $0.icon = String(icon.prefix(2)) } }))
+                        TextField("Name", text: field(action, \.name))
+                        Toggle("Save results to history", isOn: field(action, \.addToHistory))
                         Section("Instructions") {
-                            TextEditor(text: $model.actions[i].prompt)
+                            TextEditor(text: field(action, \.prompt))
                                 .font(.body)
                                 .frame(minHeight: 140)
                         }
@@ -263,6 +262,17 @@ struct ActionsPane: View {
             .frame(minWidth: 320)
         }
         .onAppear { if selection == nil { selection = model.actions.first?.id } }
+    }
+
+    // Look actions up by id: a field can still be read once after its action was deleted.
+    private func field<T>(_ action: Action, _ key: WritableKeyPath<Action, T>) -> Binding<T> {
+        Binding(get: { (model.action(id: action.id) ?? action)[keyPath: key] },
+                set: { value in edit(action.id) { $0[keyPath: key] = value } })
+    }
+
+    private func edit(_ id: String, _ change: (inout Action) -> Void) {
+        guard let i = model.actions.firstIndex(where: { $0.id == id }) else { return }
+        change(&model.actions[i])
     }
 
     private var selectedIndex: Int? { model.actions.firstIndex { $0.id == selection } }

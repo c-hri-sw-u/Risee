@@ -4,8 +4,12 @@ import SwiftUI
 @Observable
 final class EyeState {
     var isLeftSide = true
+    var edge: EyeEdge?               // docked to this side of the screen
+    var isExpanded = false           // docked, but opened by hovering
+    var showsEyeOnly: Bool { edge != nil && !isExpanded }
     @ObservationIgnored var onOpenHistory: () -> Void = {}
     @ObservationIgnored var onOpenSettings: () -> Void = {}
+    @ObservationIgnored var onExpand: () -> Void = {}
     @ObservationIgnored var onHeight: (CGFloat) -> Void = { _ in }
 }
 
@@ -69,8 +73,26 @@ struct EyeView: View {
     // MARK: View
 
     var body: some View {
+        Group {
+            if state.showsEyeOnly {
+                EyeIcon(closed: false)
+                    .frame(width: 24, height: 24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .trackingHover { if $0 { state.onExpand() } }
+            } else {
+                panel
+            }
+        }
+        .onChange(of: state.showsEyeOnly) { _, _ in
+            // The hovered views are gone, so their "mouse left" events never come.
+            panelHovered = false
+            interactiveHovers = []
+        }
+    }
+
+    private var panel: some View {
         let collapsed = model.config.eyeToolbarCollapsed
-        VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: 4) {
             toolbar(collapsed: collapsed)
             if shown.isEmpty {
                 Text("No recent short history")
@@ -97,7 +119,7 @@ struct EyeView: View {
             Color.clear.onAppear { state.onHeight(geo.size.height) }
                 .onChange(of: geo.size.height) { _, h in state.onHeight(h) }
         })
-        .opacity(panelHovered && interactiveHovers.isEmpty && !eyeDragging ? 0 : 1)
+        .opacity(state.edge == nil && panelHovered && interactiveHovers.isEmpty && !eyeDragging ? 0 : 1)
         .animation(.easeInOut(duration: 0.6), value: panelHovered && interactiveHovers.isEmpty)
         .trackingHover { panelHovered = $0 }
     }
