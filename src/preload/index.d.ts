@@ -22,8 +22,10 @@ export interface ElectronAPI {
   closeHistoryWindow: () => Promise<void>
   maximizeHistoryWindow: () => Promise<void>
   updateReviewPanelHeight: (height: number) => Promise<void>
+  getReviewPanelDisplayWorkArea: (x: number, y: number) => Promise<[number, number, number, number]>
   getReviewPanelPosition: () => Promise<[number, number]>
   setReviewPanelPosition: (x: number, y: number) => Promise<void>
+  setReviewPanelBounds: (x: number, y: number, width: number, height?: number) => Promise<void>
   callLLM: (service: any, messages: any[]) => Promise<any>
   ttsRequest: (
     service: any,
@@ -38,6 +40,7 @@ export interface ElectronAPI {
   }
   onDeepLink: (callback: (url: string) => void) => () => void
   sendNotification: (title: string, body: string) => void
+  openExternal: (url: string) => Promise<void>
 }
 
 declare global {

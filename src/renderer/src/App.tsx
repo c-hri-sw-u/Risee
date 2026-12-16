@@ -14,6 +14,14 @@ import HistoryPanel from './pages/HistoryPanel'
 import { useConfigStore } from './store/useConfigStore'
 import { useHistoryStore } from './store/useHistoryStore'
 import { useStoreSync } from './hooks/useStoreSync'
+import { useHistorySync } from './hooks/useHistorySync'
+import { useProcessSync } from './hooks/useProcessSync'
+
+function SyncProviders() {
+  useHistorySync()
+  useProcessSync()
+  return null
+}
 
 function App(): ReactElement {
   const theme = useConfigStore((s) => s.theme)
@@ -121,6 +129,7 @@ function App(): ReactElement {
 
   return (
     <AuthProvider>
+      <SyncProviders />
       <HashRouter>
         <Routes>
           <Route path="/login" element={<LoginPage />} />

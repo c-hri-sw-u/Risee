@@ -231,6 +231,7 @@ function createReviewWindow(): void {
     transparent: true,
     hasShadow: false,
     resizable: false,
+    movable: false,
     fullscreenable: false,
     roundedCorners: true,
     type: 'panel',
@@ -347,6 +348,11 @@ async function tryCopySelection(): Promise<string | null> {
   const originalText = clipboard.readText()
 
   try {
+    // Wait for the global shortcut's modifier keys (e.g. Shift) to be physically released
+    // before simulating Cmd+C. Without this delay, the browser receives Cmd+Shift+C
+    // (because Shift is still held), which opens DevTools instead of copying selection.
+    await new Promise((resolve) => setTimeout(resolve, 150))
+
     // Use 'key code 8' (C) instead of keystroke "c" for better reliability
     // and ensure we are targeting System Events correctly
     const script = 'tell application "System Events" to key code 8 using {command down}'
@@ -475,6 +481,10 @@ app.whenReady().then(() => {
         'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'
       )
     }
+  })
+
+  ipcMain.handle('open-external', (_, url: string) => {
+    shell.openExternal(url)
   })
 
   ipcMain.handle('read-clipboard', () => {
@@ -615,6 +625,14 @@ app.whenReady().then(() => {
     return [0, 0]
   })
 
+  ipcMain.handle('review-panel-get-display-work-area', (_e, x: number, y: number) => {
+    // Work area (excluding taskbar/dock) of the display containing the point,
+    // so snapping works correctly on multi-monitor setups.
+    const display = screen.getDisplayNearestPoint({ x: Math.round(x), y: Math.round(y) })
+    const wa = display.workArea
+    return [wa.x, wa.y, wa.width, wa.height]
+  })
+
   let loginWindow: BrowserWindow | null = null
 
   ipcMain.handle('open-login-window', () => {
@@ -650,6 +668,18 @@ app.whenReady().then(() => {
   ipcMain.handle('review-panel-set-position', (_, x: number, y: number) => {
     if (reviewWindow && !reviewWindow.isDestroyed()) {
       reviewWindow.setPosition(Math.round(x), Math.round(y))
+    }
+  })
+
+  ipcMain.handle('review-panel-set-bounds', (_, x: number, y: number, width: number, height?: number) => {
+    if (reviewWindow && !reviewWindow.isDestroyed()) {
+      const bounds = reviewWindow.getBounds()
+      reviewWindow.setBounds({
+        x: Math.round(x),
+        y: Math.round(y),
+        width: Math.round(width),
+        height: Math.round(height ?? bounds.height)
+      })
     }
   })
 
@@ -751,7 +781,7 @@ const gotTheLock = app.requestSingleInstanceLock()
 if (!gotTheLock) {
   app.quit()
 } else {
-  app.on('second-instance', (event, commandLine) => {
+  app.on('second-instance', (_event, commandLine) => {
     // Someone tried to run a second instance, we should focus our window.
     if (settingsWindow && !settingsWindow.isDestroyed()) {
       if (settingsWindow.isMinimized()) settingsWindow.restore()

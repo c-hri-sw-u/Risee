@@ -7,7 +7,12 @@ import { useTts } from '../hooks/useTts'
 import { Volume2, Trash2 } from 'lucide-react'
 import eyesClosed from '../assets/eyes_closed.png'
 import eyesOpened from '../assets/eyes_opened.png'
+
 const FONT_SIZE_CLASS = 'text-xs'
+const EYES_STRIP_WIDTH = 40
+const FULL_PANEL_WIDTH = 200
+const SNAP_THRESHOLD = 80
+const EYES_HEIGHT = 48
 
 export default function ReviewPanel(): ReactElement {
   const {
@@ -35,27 +40,62 @@ export default function ReviewPanel(): ReactElement {
 
   const [isLeftSide, setIsLeftSide] = useState(true)
 
-  const checkIsLeftSide = (x: number): boolean => {
-    // We assume the window width is relatively small compared to screen width.
-    // Using the center of the screen as the dividing line.
-    const screenWidth = window.screen.availWidth
-    const screenLeft = (window.screen as any).availLeft || 0
-    const screenCenter = screenLeft + screenWidth / 2
+  // Edge snapping state + refs (refs used in event handlers to avoid stale closures)
+  const [snappedEdge, setSnappedEdge] = useState<'left' | 'right' | null>(null)
+  const snappedEdgeRef = useRef<'left' | 'right' | null>(null)
 
-    // We can use the drag position (x) as the top-left of the window, 
-    // or add half window width to check center-to-center. 
-    // Since we don't track window width in state, checking "left side of window < center" is a simple approximation
-    // that usually feels right for "sticking to left side".
-    return x < screenCenter
+  const isSnapped = snappedEdge !== null
+
+  // Keep ref in sync with state
+  useEffect(() => {
+    snappedEdgeRef.current = snappedEdge
+  }, [snappedEdge])
+
+  // Use the display containing the panel instead of the primary display. On a
+  // secondary display, window.screen.* can describe a different coordinate
+  // space and cause the panel to be snapped to the wrong edge.
+  const getDisplayWorkArea = async (x: number, y: number): Promise<{ x: number; y: number; width: number; height: number }> => {
+    const [displayX, displayY, displayWidth, displayHeight] = await window.electronAPI.getReviewPanelDisplayWorkArea(x, y)
+    return { x: displayX, y: displayY, width: displayWidth, height: displayHeight }
+  }
+
+  const checkIsLeftSide = (x: number, workArea: { x: number; width: number }): boolean => {
+    return x < workArea.x + workArea.width / 2
   }
 
   useEffect(() => {
     // Initial check
-    window.electronAPI.getReviewPanelPosition().then(([x]) => {
-      setIsLeftSide(checkIsLeftSide(x))
+    window.electronAPI.getReviewPanelPosition().then(async ([x, y]) => {
+      const workArea = await getDisplayWorkArea(x, y)
+      setIsLeftSide(checkIsLeftSide(x, workArea))
     })
 
-    const handleUp = (): void => {
+    const handleUp = async (): Promise<void> => {
+      if (isDragging.current && hasMoved.current) {
+        const [winX, winY] = await window.electronAPI.getReviewPanelPosition()
+        const workArea = await getDisplayWorkArea(winX, winY)
+
+        if (winX - workArea.x < SNAP_THRESHOLD) {
+          // Snap to left edge. The panel is necessarily hovered/expanded to be
+          // draggable, so clear the hover state together with the snap —
+          // otherwise the full panel keeps rendering inside the 40px-wide
+          // snapped window and gets squeezed into a tall vertical strip.
+          setIsHovered(false)
+          setIsMoveHovered(false)
+          setSnappedEdge('left')
+          await window.electronAPI.setReviewPanelBounds(workArea.x, winY, EYES_STRIP_WIDTH, EYES_HEIGHT)
+        } else if (winX + FULL_PANEL_WIDTH > workArea.x + workArea.width - SNAP_THRESHOLD) {
+          // Snap to right edge
+          setIsHovered(false)
+          setIsMoveHovered(false)
+          setSnappedEdge('right')
+          await window.electronAPI.setReviewPanelBounds(
+            workArea.x + workArea.width - EYES_STRIP_WIDTH, winY, EYES_STRIP_WIDTH, EYES_HEIGHT
+          )
+        } else {
+          setSnappedEdge(null)
+        }
+      }
       isDragging.current = false
       dragOffset.current = null
     }
@@ -71,14 +111,11 @@ export default function ReviewPanel(): ReactElement {
         hasMoved.current = true
       }
 
-      // Only move if we have moved enough to count as a drag, OR if we already started dragging
       if (hasMoved.current) {
         const newX = e.screenX - dragOffset.current.x
         const newY = e.screenY - dragOffset.current.y
-
-        // Update side state immediately during drag
-        setIsLeftSide(checkIsLeftSide(newX))
-
+        const workArea = await getDisplayWorkArea(newX, newY)
+        setIsLeftSide(checkIsLeftSide(newX, workArea))
         await window.electronAPI.setReviewPanelPosition(newX, newY)
       }
     }
@@ -92,6 +129,35 @@ export default function ReviewPanel(): ReactElement {
     }
   }, [])
 
+  // Expand window from edge on hover
+  const handleMouseEnterSnapped = async (): Promise<void> => {
+    const [winX, winY] = await window.electronAPI.getReviewPanelPosition()
+    const workArea = await getDisplayWorkArea(winX, winY)
+
+    if (snappedEdgeRef.current === 'right') {
+      await window.electronAPI.setReviewPanelBounds(
+        workArea.x + workArea.width - FULL_PANEL_WIDTH, winY, FULL_PANEL_WIDTH, 600
+      )
+    } else {
+      await window.electronAPI.setReviewPanelBounds(workArea.x, winY, FULL_PANEL_WIDTH, 600)
+    }
+    setIsHovered(true)
+  }
+
+  // Collapse window back to edge on mouse leave
+  const handleMouseLeaveSnapped = async (): Promise<void> => {
+    setIsHovered(false)
+    const [winX, winY] = await window.electronAPI.getReviewPanelPosition()
+    const workArea = await getDisplayWorkArea(winX, winY)
+
+    if (snappedEdgeRef.current === 'right') {
+      await window.electronAPI.setReviewPanelBounds(
+        workArea.x + workArea.width - EYES_STRIP_WIDTH, winY, EYES_STRIP_WIDTH, EYES_HEIGHT
+      )
+    } else {
+      await window.electronAPI.setReviewPanelBounds(workArea.x, winY, EYES_STRIP_WIDTH, EYES_HEIGHT)
+    }
+  }
 
   const uniqueProcesses = useMemo(() => {
     const processes = new Set(history.filter(item => !item.deletedAt).map((item) => item.processId).filter(Boolean))
@@ -108,12 +174,9 @@ export default function ReviewPanel(): ReactElement {
 
   const currentThreshold = currentProcessId ? (processThresholds[currentProcessId] || 30) : 30
 
-
   const allEligibleHistory = useMemo(() => {
     return history.filter((item) => {
-      // Exclude deleted items
       if (item.deletedAt) return false
-
       const threshold = currentProcessId ? (processThresholds[currentProcessId] || 30) : 30
       const isLengthEligible = item.input.length < threshold && item.output.length < threshold
       if (!currentProcessId) return isLengthEligible
@@ -143,27 +206,38 @@ export default function ReviewPanel(): ReactElement {
     const updateHeight = (): void => {
       if (contentRef.current) {
         const height = contentRef.current.offsetHeight
-        // Add vertical padding (py-4 = 32px) + buffer
         window.electronAPI.updateReviewPanelHeight(height + 40)
       }
     }
 
     const observer = new ResizeObserver(updateHeight)
     observer.observe(contentRef.current)
-
-    // Initial update
     updateHeight()
 
     return () => observer.disconnect()
-  }, [filteredHistory, isToolbarCollapsed]) // Re-run when history changes
+  }, [filteredHistory, isToolbarCollapsed, isHovered])
+
+  // Eyes-only view when snapped to edge and not hovered
+  if (isSnapped && !isHovered) {
+    return (
+      <div
+        className="w-screen h-screen flex items-center justify-center cursor-pointer select-none"
+        onMouseEnter={handleMouseEnterSnapped}
+      >
+        <img src={eyesOpened} alt="eyes" className="w-6 h-6 object-contain" />
+      </div>
+    )
+  }
 
   return (
     <div
       className="relative flex w-screen items-center rounded-2xl bg-transparent justify-center px-0 pb-0"
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
+      onMouseEnter={() => {
+        if (!isSnapped) setIsHovered(true)
+      }}
+      onMouseLeave={isSnapped ? handleMouseLeaveSnapped : () => setIsHovered(false)}
       style={{
-        opacity: isHovered && !isMoveHovered ? 0 : 1,
+        opacity: !isSnapped && isHovered && !isMoveHovered ? 0 : 1,
         transition: 'opacity 0.6s ease-in-out'
       }}
     >
@@ -278,11 +352,9 @@ export default function ReviewPanel(): ReactElement {
                   border: '1px solid var(--rv-pill-border)'
                 }}
               >
-                {/* add a minus button */}
                 <button
                   className={`flex items-center justify-center rounded-full px-2 py-0.5 text-[12px] font-medium cursor-pointer select-none transition-colors ${entryLimit <= 1 ? 'opacity-20 cursor-not-allowed' : 'hover:bg-[var(--rv-btn-bg-hover)]'}`}
                   onClick={() => {
-                    // Determine the effective maximum we are currently at (in case history length changed effectively reducing available items below limit)
                     const effectiveCurrent = Math.min(entryLimit, allEligibleHistory.length)
                     setEntryLimit(Math.max(1, effectiveCurrent - 1))
                   }}
@@ -293,7 +365,6 @@ export default function ReviewPanel(): ReactElement {
 
                 👁️ {filteredHistory.length}
 
-                {/* add a plus button */}
                 <button
                   className={`flex items-center justify-center rounded-full px-2 py-0.5 text-[12px] font-medium cursor-pointer select-none transition-colors ${entryLimit >= allEligibleHistory.length ? 'opacity-20 cursor-not-allowed' : 'hover:bg-[var(--rv-btn-bg-hover)]'}`}
                   onClick={() => {
@@ -307,7 +378,6 @@ export default function ReviewPanel(): ReactElement {
                 </button>
               </div>
 
-
               {/* threshold */}
               <div
                 className="flex items-center justify-center rounded-full gap-0.5 text-[12px] font-medium shadow-[var(--rv-card-shadow)] select-none"
@@ -319,7 +389,6 @@ export default function ReviewPanel(): ReactElement {
                   border: '1px solid var(--rv-pill-border)'
                 }}
               >
-                {/* minus button */}
                 <button
                   className={`flex items-center justify-center rounded-full px-2 py-0.5 text-[12px] font-medium cursor-pointer select-none transition-colors ${currentThreshold <= 10 ? 'opacity-20 cursor-not-allowed' : 'hover:bg-[var(--rv-btn-bg-hover)]'}`}
                   onClick={() => {
@@ -335,7 +404,6 @@ export default function ReviewPanel(): ReactElement {
 
                 🚧 {currentThreshold}
 
-                {/* plus button */}
                 <button
                   className={`flex items-center justify-center rounded-full px-2 py-0.5 text-[12px] font-medium cursor-pointer select-none transition-colors hover:bg-[var(--rv-btn-bg-hover)]`}
                   onClick={() => {
@@ -359,24 +427,18 @@ export default function ReviewPanel(): ReactElement {
               onMouseEnter={() => setIsMoveHovered(true)}
               onMouseLeave={() => setIsMoveHovered(false)}
             >
-              {/* History Button (Left) */}
               <button
                 className="flex items-center justify-center rounded-full px-2 py-0.5 text-[12px] font-medium shadow-[var(--rv-card-shadow)] cursor-pointer select-none transition-colors hover:bg-[var(--rv-btn-bg-hover)] text-[var(--rv-pill-text-selected)] bg-[var(--rv-pill-bg)] border border-[var(--rv-pill-border)]"
                 onClick={() => window.electronAPI.openHistoryWindow()}
-                style={{
-                  ...({ WebkitAppRegion: 'no-drag' } as any)
-                }}
+                style={{ ...({ WebkitAppRegion: 'no-drag' } as any) }}
               >
                 🕑 History
               </button>
 
-              {/* Settings Button (Right) */}
               <button
                 className="flex items-center justify-center rounded-full px-2 py-0.5 text-[12px] font-medium shadow-[var(--rv-card-shadow)] cursor-pointer select-none transition-colors hover:bg-[var(--rv-btn-bg-hover)] text-[var(--rv-pill-text-selected)] bg-[var(--rv-pill-bg)] border border-[var(--rv-pill-border)]"
                 onClick={() => window.electronAPI.openSettingsWindow()}
-                style={{
-                  ...({ WebkitAppRegion: 'no-drag' } as any)
-                }}
+                style={{ ...({ WebkitAppRegion: 'no-drag' } as any) }}
               >
                 ⚙️ Settings
               </button>
@@ -396,14 +458,11 @@ export default function ReviewPanel(): ReactElement {
                 <div className={`flex items-start w-full ${isLeftSide ? 'flex-row' : 'flex-row-reverse'}`}>
                   <div
                     className="flex items-start relative overflow-hidden text-[var(--rv-card-text)] bg-[var(--rv-card-bg)] rounded px-1.5 py-1 font-medium w-fit group/text cursor-pointer"
-                    style={{
-                      boxShadow: 'var(--rv-card-shadow)',
-                    }}
+                    style={{ boxShadow: 'var(--rv-card-shadow)' }}
                     title={item.input}
                     onMouseEnter={nativeLanguage === inputLang ? () => setIsMoveHovered(true) : undefined}
                     onMouseLeave={nativeLanguage === inputLang ? () => setIsMoveHovered(false) : undefined}
                   >
-                    {/* Blur Layer */}
                     {nativeLanguage === inputLang && (
                       <div className="absolute inset-0 z-10 backdrop-blur-sm bg-[var(--rv-blur-layer)] transition-opacity duration-200 opacity-100 group-hover/text:opacity-0" />
                     )}
@@ -435,21 +494,17 @@ export default function ReviewPanel(): ReactElement {
                 <div className={`flex items-start w-full ${isLeftSide ? 'flex-row' : 'flex-row-reverse'}`}>
                   <div
                     className="flex items-start relative overflow-hidden text-[var(--rv-card-text)] bg-[var(--rv-card-bg)] rounded px-1.5 py-1 font-medium w-fit group/text cursor-pointer"
-                    style={{
-                      boxShadow: 'var(--rv-card-shadow)',
-                    }}
+                    style={{ boxShadow: 'var(--rv-card-shadow)' }}
                     title={item.output}
                     onMouseEnter={nativeLanguage === outputLang ? () => setIsMoveHovered(true) : undefined}
                     onMouseLeave={nativeLanguage === outputLang ? () => setIsMoveHovered(false) : undefined}
                   >
-                    {/* Blur Layer */}
                     {nativeLanguage === outputLang && (
                       <div className="absolute inset-0 z-10 backdrop-blur-sm bg-[var(--rv-blur-layer)] transition-opacity duration-200 opacity-100 group-hover/text:opacity-0" />
                     )}
                     <span className="mr-1 pt-[3px] font-medium text-[var(--rv-index-text)] text-[8px] relative z-20">
                       {index + 1}
                     </span>
-
                     {item.output}
                   </div>
                   <button
@@ -469,6 +524,6 @@ export default function ReviewPanel(): ReactElement {
           <div className={`text-gray-400 ${FONT_SIZE_CLASS} text-center py-2`}>No recent short history</div>
         )}
       </div>
-    </div >
+    </div>
   )
 }

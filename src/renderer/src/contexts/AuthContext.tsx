@@ -7,6 +7,7 @@ interface AuthContextType {
     user: User | null
     loading: boolean
     signInWithPassword: (email: string, password: string) => Promise<{ error: any }>
+    signInWithGoogle: () => Promise<void>
     signOut: () => Promise<void>
 }
 
@@ -32,7 +33,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setLoading(false)
         })
 
-        return () => subscription.unsubscribe()
+        const unsubDeepLink = window.electronAPI.onDeepLink(async (url: string) => {
+            const hash = url.split('#')[1]
+            if (!hash) return
+            const params = new URLSearchParams(hash)
+            const accessToken = params.get('access_token')
+            const refreshToken = params.get('refresh_token')
+            if (accessToken && refreshToken) {
+                await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken })
+            }
+        })
+
+        return () => {
+            subscription.unsubscribe()
+            unsubDeepLink()
+        }
     }, [])
 
     const signInWithPassword = async (email: string, password: string) => {
@@ -41,6 +56,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             password
         })
         return { error }
+    }
+
+    const signInWithGoogle = async () => {
+        const { data, error } = await supabase.auth.signInWithOAuth({
+            provider: 'google',
+            options: {
+                redirectTo: 'risee://auth/callback',
+                skipBrowserRedirect: true
+            }
+        })
+        if (!error && data.url) {
+            window.electronAPI.openExternal(data.url)
+        }
     }
 
     const signOut = async () => {
@@ -52,6 +80,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user,
         loading,
         signInWithPassword,
+        signInWithGoogle,
         signOut
     }
 

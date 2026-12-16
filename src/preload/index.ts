@@ -37,8 +37,10 @@ try {
     closeHistoryWindow: () => ipcRenderer.invoke('history-window-close'),
     maximizeHistoryWindow: () => ipcRenderer.invoke('history-window-maximize'),
     updateReviewPanelHeight: (height: number) => ipcRenderer.invoke('review-panel-update-height', height),
+    getReviewPanelDisplayWorkArea: (x: number, y: number) => ipcRenderer.invoke('review-panel-get-display-work-area', x, y),
     getReviewPanelPosition: () => ipcRenderer.invoke('review-panel-get-position'),
     setReviewPanelPosition: (x: number, y: number) => ipcRenderer.invoke('review-panel-set-position', x, y),
+    setReviewPanelBounds: (x: number, y: number, width: number, height?: number) => ipcRenderer.invoke('review-panel-set-bounds', x, y, width, height),
     callLLM: (service: any, messages: any[]) => ipcRenderer.invoke('llm-request', service, messages),
     ttsRequest: (
       service: any,
@@ -63,7 +65,8 @@ try {
     },
     sendNotification: (title: string, body: string) => {
       new Notification(title, { body })
-    }
+    },
+    openExternal: (url: string) => ipcRenderer.invoke('open-external', url)
   })
 } catch (error) {
   console.error(error)

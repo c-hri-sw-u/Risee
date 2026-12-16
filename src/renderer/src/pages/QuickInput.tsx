@@ -461,17 +461,63 @@ export default function QuickInput(): ReactElement {
     const textarea = textareaRef.current
     if (!textarea) return
 
-    // Measure input height
-    textarea.style.height = '40px'
-    textarea.style.overflowY = 'hidden'
-    const scrollHeight = textarea.scrollHeight
-    const measuredHeight = Math.max(40, scrollHeight + 6)
-    const newInputHeight = Math.min(measuredHeight, MAX_INPUT_HEIGHT)
+    const THRESHOLD = 65
+    // pr-12 (3rem = 48px) vs pr-20 (5rem = 80px)
+    const PADDING_WIDE = '48px'
+    const PADDING_NARROW = '80px'
 
-    textarea.style.height = `${newInputHeight}px`
-    textarea.style.overflowY = measuredHeight > MAX_INPUT_HEIGHT ? 'auto' : 'hidden'
+    const measure = (): { raw: number; clamped: number } => {
+      textarea.style.height = '40px'
+      textarea.style.overflowY = 'hidden'
+      const scrollHeight = textarea.scrollHeight
+      const raw = Math.max(40, scrollHeight + 6)
+      const clamped = Math.min(raw, MAX_INPUT_HEIGHT)
+      return { raw, clamped }
+    }
 
-    setInputHeight(newInputHeight)
+    const originalPadding = textarea.style.paddingRight
+
+    // 1. Initial Measure
+    let { raw, clamped } = measure()
+
+    // Infer current state from computed style
+    let currentIsNarrow = true
+    const computed = window.getComputedStyle(textarea)
+    const pRight = parseInt(computed.paddingRight, 10)
+    if (!isNaN(pRight)) {
+      currentIsNarrow = pRight > 60 // 80 vs 48
+    }
+
+    const impliesNarrow = clamped <= THRESHOLD
+
+    if (currentIsNarrow !== impliesNarrow) {
+      // 2. Cross-check due to potential layout change
+      const candidatePadding = impliesNarrow ? PADDING_NARROW : PADDING_WIDE
+      textarea.style.paddingRight = candidatePadding
+
+      const m2 = measure()
+      const impliesNarrow2 = m2.clamped <= THRESHOLD
+
+      if (impliesNarrow !== impliesNarrow2) {
+        // Loop detected (bistable state).
+        // Pick the larger height to ensure content fits (avoid scrollbar).
+        if (m2.clamped > clamped) {
+          raw = m2.raw
+          clamped = m2.clamped
+        }
+      } else {
+        // Stable at new padding
+        raw = m2.raw
+        clamped = m2.clamped
+      }
+    }
+
+    // Restore and Apply
+    textarea.style.paddingRight = originalPadding
+    textarea.style.height = `${clamped}px`
+    textarea.style.overflowY = raw > MAX_INPUT_HEIGHT ? 'auto' : 'hidden'
+
+    setInputHeight(clamped)
   }, [value])
 
   // Split into two effects to handle the output ref which might appear later
@@ -480,14 +526,59 @@ export default function QuickInput(): ReactElement {
     let currentOutputHeight = 0
 
     if (outputValue && outputTextarea) {
-      outputTextarea.style.height = '40px'
-      outputTextarea.style.overflowY = 'hidden'
-      const outScrollHeight = outputTextarea.scrollHeight
-      const measuredHeight = Math.max(40, outScrollHeight + 6)
-      currentOutputHeight = Math.min(measuredHeight, MAX_INPUT_HEIGHT)
+      const THRESHOLD = 65
+      const PADDING_WIDE = '48px'
+      const PADDING_NARROW = '80px'
 
+      const measure = (): { raw: number; clamped: number } => {
+        outputTextarea.style.height = '40px'
+        outputTextarea.style.overflowY = 'hidden'
+        const outScrollHeight = outputTextarea.scrollHeight
+        const raw = Math.max(40, outScrollHeight + 6)
+        const clamped = Math.min(raw, MAX_INPUT_HEIGHT)
+        return { raw, clamped }
+      }
+
+      const originalPadding = outputTextarea.style.paddingRight
+
+      // 1. Initial Measure
+      let { raw, clamped } = measure()
+
+      let currentIsNarrow = true
+      const computed = window.getComputedStyle(outputTextarea)
+      const pRight = parseInt(computed.paddingRight, 10)
+      if (!isNaN(pRight)) {
+        currentIsNarrow = pRight > 60
+      }
+
+      const impliesNarrow = clamped <= THRESHOLD
+
+      if (currentIsNarrow !== impliesNarrow) {
+        // 2. Cross-check
+        const candidatePadding = impliesNarrow ? PADDING_NARROW : PADDING_WIDE
+        outputTextarea.style.paddingRight = candidatePadding
+
+        const m2 = measure()
+        const impliesNarrow2 = m2.clamped <= THRESHOLD
+
+        if (impliesNarrow !== impliesNarrow2) {
+          // Loop detected
+          if (m2.clamped > clamped) {
+            raw = m2.raw
+            clamped = m2.clamped
+          }
+        } else {
+          // Stable at new padding
+          raw = m2.raw
+          clamped = m2.clamped
+        }
+      }
+
+      // Restore and Apply
+      outputTextarea.style.paddingRight = originalPadding
+      currentOutputHeight = clamped
       outputTextarea.style.height = `${currentOutputHeight}px`
-      outputTextarea.style.overflowY = measuredHeight > MAX_INPUT_HEIGHT ? 'auto' : 'hidden'
+      outputTextarea.style.overflowY = raw > MAX_INPUT_HEIGHT ? 'auto' : 'hidden'
     }
     setOutputHeight(currentOutputHeight)
 
