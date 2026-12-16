@@ -36,6 +36,8 @@ final class QuickInputState {
     var activeLanguage: String?
     var lastValidLanguage: String?
     var isPinned = false
+    /// Whether the panel is on screen.
+    var isOpen = false
     var hoveredCapsuleId: String?
     var currentHistoryId: String?
     var inputCopied = false

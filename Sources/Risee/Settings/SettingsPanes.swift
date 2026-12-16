@@ -9,6 +9,7 @@ struct GeneralPane: View {
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State var trusted = SelectionGrabber.isTrusted
     @State private var watching = true
+    @State private var automaticUpdates = Updates.shared.automatic
     private var model: AppModel { .shared }
 
     var body: some View {
@@ -45,6 +46,17 @@ struct GeneralPane: View {
                 .pickerStyle(.segmented)
             }
 
+            if Updates.shared.available {
+                Section("Updates") {
+                    Toggle("Check for updates automatically", isOn: Binding(
+                        get: { automaticUpdates },
+                        set: { Updates.shared.automatic = $0; automaticUpdates = $0 }))
+                    LabeledContent("Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")") {
+                        Button("Check Now") { Updates.shared.check() }
+                    }
+                }
+            }
+
             Section {
                 LabeledContent("Accessibility") {
                     HStack(spacing: 10) {
@@ -75,6 +87,7 @@ struct GeneralPane: View {
         .task(id: watching) {
             while watching, !Task.isCancelled {
                 trusted = SelectionGrabber.isTrusted
+                automaticUpdates = Updates.shared.automatic   // the menu can change it too
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
             }
         }

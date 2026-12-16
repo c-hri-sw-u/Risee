@@ -1,32 +1,46 @@
-# Risee
+<p align="center"><img src="docs/images/icon.png" width="128" alt=""></p>
+<h1 align="center">Risee</h1>
+<p align="center"><b>Read and write in any language, right where you are.</b><br>A Mac menu bar app: select text anywhere, press <kbd>⇧</kbd><kbd>⌥</kbd><kbd>Space</kbd>, and translate, polish or answer it.</p>
+<p align="center">
+  <a href="https://github.com/c-hri-sw-u/Risee/releases/latest"><b>Download for Mac</b></a> &nbsp;·&nbsp;
+  <a href="CHANGELOG.md"><b>What’s new</b></a>
+</p>
 
-A macOS menu bar app for reading and writing in other languages. Select text anywhere, press ⇧⌥Space, and translate, summarize, polish or explain it without leaving what you're doing.
+![The quick panel: an English sentence in the input box, its Chinese translation below, and the actions and languages on two curved rows of capsules around them](docs/images/quick-panel.png)
 
-Risee is a native Swift/SwiftUI app for macOS 14 or later. You bring your own API key, and everything is stored on your Mac.
+## What you can do
 
-## Features
+- **Translate** the selected text, or **summarize**, **polish** and **explain** it.
+- **Write** a reply or an email from a few words.
+- **Make your own actions**, each with its own prompt.
+- **Learn as you go.** The eye panel keeps your recent results on screen, with your own language blurred, so you read the other one first.
+- **Listen.** Any result can be read aloud, by a macOS voice, OpenRouter or Google Cloud.
+- **Look back.** History keeps every result, with copy and language correction.
 
-- **Quick panel** (⇧⌥Space): opens at the cursor with the selected text. Pick an action and a target language from the capsules around the input.
-- **Eye panel**: a small floating panel with your recent results. Native-language text is blurred, so you read the other language first.
-- **History**: every result, with read aloud, copy and language correction.
-- **Actions**: Translate, Summarize, Polish, Explain, Reply and Email, or write your own prompts.
-- **Models**: OpenRouter, OpenAI, Anthropic, Gemini, DeepSeek or any OpenAI-compatible endpoint. Keys are kept in the Keychain.
-- **Read aloud**: macOS voices, or OpenRouter and Google Cloud text-to-speech.
+## Your key, your Mac
 
-## Build
+Risee has no account and no server. You bring an API key for OpenRouter, OpenAI, Anthropic, Gemini, DeepSeek or any OpenAI-compatible service, and your text goes straight to that service. The key is kept in the Keychain, and your history and settings stay on your Mac.
+
+## Install
+
+[Download the DMG](https://github.com/c-hri-sw-u/Risee/releases/latest), open it and drag Risee into Applications. It needs macOS 14 or later and a Mac with Apple silicon. Releases are signed and notarized, and Risee updates itself when you say so.
+
+## Start
+
+1. Open Risee and add your API key in **Settings → API Keys**.
+2. Allow **Accessibility** when asked: Risee needs it to copy the text you have selected in other apps.
+3. Select some text, press <kbd>⇧</kbd><kbd>⌥</kbd><kbd>Space</kbd>, pick an action and press <kbd>Return</kbd>.
+
+In the quick panel, <kbd>⌥</kbd> with the arrow keys moves between actions and languages, and <kbd>Esc</kbd> goes back or closes it.
+
+## Build it yourself
 
 ```bash
 ./scripts/build-app.sh --open
 ```
 
-The script builds `build/Risee.app`. It signs the app with a Developer ID certificate if your keychain has one, and signs it ad hoc otherwise.
-
-Risee needs Accessibility permission to copy the text you have selected in other apps.
-
-## Electron version
-
-The original Electron app is on the [`electron`](../../tree/electron) branch.
+Needs Xcode 15.2 or later. Signing and release steps are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). The original Electron app is on the [`electron`](../../tree/electron) branch.
 
 ## License
 
-Risee is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). You may use, modify and share it for any noncommercial purpose. Commercial use requires separate permission from the author.
+Source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE.md): use, change and share it for any noncommercial purpose. Commercial use needs separate permission from the author. Copyright © 2026 Chris Wu. Updates by [Sparkle](https://sparkle-project.org) (MIT).
