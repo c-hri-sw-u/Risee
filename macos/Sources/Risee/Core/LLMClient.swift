@@ -82,7 +82,7 @@ enum LLMClient {
         return text
     }
 
-    private static func send(_ req: URLRequest) async throws -> [String: Any] {
+    static func send(_ req: URLRequest) async throws -> [String: Any] {
         var req = req
         req.timeoutInterval = 60
         let (data, response) = try await URLSession.shared.data(for: req)

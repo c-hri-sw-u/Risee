@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import ServiceManagement
 
@@ -156,6 +157,131 @@ struct LanguagesPane: View {
 // MARK: - API keys
 
 struct APIKeysPane: View {
+    enum Page: String, CaseIterable { case actions = "Actions", readAloud = "Read Aloud" }
+    @State var page = Page.actions
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker("Keys for", selection: $page) {
+                ForEach(Page.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented).labelsHidden().fixedSize()
+            .padding(.top, 16)
+            switch page {
+            case .actions: ActionKeysForm()
+            case .readAloud: ReadAloudForm()
+            }
+        }
+    }
+}
+
+/// The voice that reads text aloud: built into macOS, or Google Cloud with the user's own key.
+private struct ReadAloudForm: View {
+    private var model: AppModel { .shared }
+    @State private var keyDraft = ""
+
+    private var languages: [String] {
+        var seen = Set<String>()
+        return ([model.config.nativeLanguage] + model.config.targetLanguages).filter { seen.insert($0).inserted }
+    }
+
+    var body: some View {
+        @Bindable var model = model
+        let cloud = model.config.speech.provider == .googleCloud
+        Form {
+            Section {
+                Picker("Provider", selection: $model.config.speech.provider) {
+                    ForEach(SpeechProvider.allCases) { Text($0.displayName).tag($0) }
+                }
+                if cloud {
+                    LabeledContent("API key") {
+                        HStack {
+                            SecureField("API key", text: $keyDraft, prompt: Text("Paste your key"))
+                                .labelsHidden()
+                                .textFieldStyle(.roundedBorder)
+                                .onChange(of: keyDraft) { _, v in
+                                    Keychain.setKey(v, account: Keychain.googleSpeech)
+                                    Speech.shared.clearError()
+                                }
+                            Link("Get a key", destination: URL(string: "https://console.cloud.google.com/apis/credentials")!)
+                                .font(.callout)
+                        }
+                    }
+                }
+            } footer: {
+                Text(cloud
+                     ? "Text you have read aloud is sent to Google with your own key, which is stored in your Mac's Keychain. The key's project needs the Cloud Text-to-Speech API turned on. If Google can't be reached, a macOS voice reads instead."
+                     : "Free, works offline and needs no key.")
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                ForEach(languages, id: \.self) { id in
+                    LabeledContent(Language.label(for: id)) {
+                        HStack {
+                            if !cloud { voicePicker(id) }
+                            SampleButton(languageId: id)
+                        }
+                    }
+                }
+                if cloud, let error = Speech.shared.lastError {
+                    Label(error, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange).lineLimit(3).help(error)
+                }
+            } header: {
+                Text("Voices")
+            } footer: {
+                if !cloud {
+                    Text("More natural voices can be downloaded in System Settings → Accessibility.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear { keyDraft = Keychain.key(account: Keychain.googleSpeech) ?? "" }
+        .onChange(of: model.config.speech) { _, _ in Speech.shared.stop(); Speech.shared.clearError() }
+    }
+
+    private func voicePicker(_ id: String) -> some View {
+        Picker("Voice", selection: Binding<String?>(
+            get: { model.config.speech.systemVoices[id] },
+            set: { model.config.speech.systemVoices[id] = $0 })) {
+            Text("Automatic").tag(String?.none)
+            Divider()
+            ForEach(Speech.voices(for: Language.find(id)?.speechCode ?? "en-US"), id: \.identifier) { v in
+                Text(Self.title(v)).tag(String?.some(v.identifier))
+            }
+        }
+        .labelsHidden().fixedSize()
+    }
+
+    private static func title(_ v: AVSpeechSynthesisVoice) -> String {
+        let region = v.language.split(separator: "-").last.map(String.init) ?? v.language
+        switch v.quality {
+        case .premium: return "\(v.name) (\(region), Premium)"
+        case .enhanced: return "\(v.name) (\(region), Enhanced)"
+        default: return "\(v.name) (\(region))"
+        }
+    }
+}
+
+/// Says the name of the language in that language.
+private struct SampleButton: View {
+    let languageId: String
+    @State private var hover = false
+
+    var body: some View {
+        let id = "sample-\(languageId)"
+        Button { Speech.shared.toggle(Language.label(for: languageId), languageId: languageId, id: id) } label: {
+            SpeakSymbol(id: id, hovering: hover).frame(width: 20)
+        }
+        .onHover { hover = $0 }
+        .help("Play a sample")
+    }
+}
+
+/// The model that runs the actions.
+private struct ActionKeysForm: View {
     private var model: AppModel { .shared }
     @State private var keyDraft = ""
     @State private var testState: TestState = .idle

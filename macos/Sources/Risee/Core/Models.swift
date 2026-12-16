@@ -161,6 +161,24 @@ struct ProviderSettings: Codable, Hashable {
     var baseURL: String { kind == .custom ? customBaseURL : kind.defaultBaseURL }
 }
 
+// MARK: - Reading aloud
+
+enum SpeechProvider: String, Codable, CaseIterable, Identifiable {
+    case system, googleCloud
+    var id: String { rawValue }
+    var displayName: String {
+        switch self {
+        case .system: return "macOS Voices"
+        case .googleCloud: return "Google Cloud"
+        }
+    }
+}
+
+struct SpeechSettings: Codable, Hashable {
+    var provider: SpeechProvider = .system
+    var systemVoices: [String: String] = [:]   // language id → voice identifier; none = pick the best
+}
+
 // MARK: - App configuration
 
 enum Appearance: String, Codable, CaseIterable, Identifiable {
@@ -193,6 +211,7 @@ struct AppConfig: Codable {
     var processThresholds: [String: Int] = [:]
 
     var provider: ProviderSettings = .init()
+    var speech: SpeechSettings = .init()
 
     init() {}
 
@@ -213,5 +232,6 @@ struct AppConfig: Codable {
         eyeEdge = try? c.decode(EyeEdge.self, forKey: .eyeEdge)
         processThresholds = (try? c.decode([String: Int].self, forKey: .processThresholds)) ?? d.processThresholds
         provider = (try? c.decode(ProviderSettings.self, forKey: .provider)) ?? d.provider
+        speech = (try? c.decode(SpeechSettings.self, forKey: .speech)) ?? d.speech
     }
 }

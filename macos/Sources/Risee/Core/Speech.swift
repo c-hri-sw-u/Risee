@@ -2,19 +2,26 @@ import AVFoundation
 import NaturalLanguage
 import SwiftUI
 
-/// Text-to-speech using the voices built into macOS (free, offline, no key needed).
+/// Reads text aloud, with the voices built into macOS or with the user's own Google Cloud key.
 @MainActor
 @Observable
-final class Speech: NSObject, AVSpeechSynthesizerDelegate {
+final class Speech: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
     static let shared = Speech()
-    /// Which button's text is being read aloud, if any.
+    /// Which button's text is being read aloud (or is loading), if any.
     private(set) var playingId: String?
-    @ObservationIgnored private var currentUtterance: ObjectIdentifier?
+    /// Why the cloud voice failed last time. The macOS voice spoke instead.
+    private(set) var lastError: String?
+    /// The utterance or audio player that is playing now.
+    @ObservationIgnored private var current: ObjectIdentifier?
     @ObservationIgnored private let synth = AVSpeechSynthesizer()
+    @ObservationIgnored private var player: AVAudioPlayer?
+    @ObservationIgnored private var loading: Task<Void, Never>?
+    @ObservationIgnored private let cache = NSCache<NSString, NSData>()
 
     private override init() {
         super.init()
         synth.delegate = self
+        cache.countLimit = 50
     }
 
     /// Reads the text aloud, or stops if this same button is already playing.
@@ -24,9 +31,15 @@ final class Speech: NSObject, AVSpeechSynthesizerDelegate {
 
     func stop() {
         playingId = nil
-        currentUtterance = nil
+        current = nil
+        loading?.cancel()
+        loading = nil
+        player?.stop()
+        player = nil
         synth.stopSpeaking(at: .immediate)
     }
+
+    func clearError() { lastError = nil }
 
     nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
         ended(ObjectIdentifier(utterance))
@@ -36,11 +49,20 @@ final class Speech: NSObject, AVSpeechSynthesizerDelegate {
         ended(ObjectIdentifier(utterance))
     }
 
-    /// Ignores the end of an utterance that a newer one has already replaced.
-    private nonisolated func ended(_ utterance: ObjectIdentifier) {
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        ended(ObjectIdentifier(player))
+    }
+
+    nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+        ended(ObjectIdentifier(player))
+    }
+
+    /// Ignores the end of something that a newer request has already replaced.
+    private nonisolated func ended(_ what: ObjectIdentifier) {
         Task { @MainActor in
-            guard self.currentUtterance == utterance else { return }
-            self.currentUtterance = nil
+            guard self.current == what else { return }
+            self.current = nil
+            self.player = nil
             self.playingId = nil
         }
     }
@@ -48,30 +70,108 @@ final class Speech: NSObject, AVSpeechSynthesizerDelegate {
     private func speak(_ text: String, languageId: String?, id: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
-        let utterance = AVSpeechUtterance(string: trimmed)
-        let langId = languageId ?? LanguageDetect.detect(trimmed)
-        let code = Language.find(langId)?.speechCode
-            ?? NLLanguageRecognizer.dominantLanguage(for: trimmed)?.rawValue
-        if let code, let voice = Self.bestVoice(for: code) {
+        stop()
+        playingId = id
+        let language = languageId ?? LanguageDetect.detect(trimmed)
+        guard AppModel.shared.config.speech.provider == .googleCloud else {
+            speakWithSystemVoice(trimmed, languageId: language)
+            return
+        }
+        loading = Task { @MainActor in
+            do {
+                let audio = try await googleAudio(trimmed, languageId: language)
+                guard !Task.isCancelled else { return }
+                let player = try AVAudioPlayer(data: audio)
+                player.delegate = self
+                self.player = player
+                current = ObjectIdentifier(player)
+                player.play()
+                lastError = nil
+            } catch {
+                guard !Task.isCancelled else { return }
+                lastError = error.localizedDescription
+                speakWithSystemVoice(trimmed, languageId: language)
+            }
+        }
+    }
+
+    // MARK: Google Cloud
+
+    private func googleAudio(_ text: String, languageId: String?) async throws -> Data {
+        let cacheKey = "\(languageId ?? "")|\(text)" as NSString
+        if let hit = cache.object(forKey: cacheKey) { return hit as Data }
+        guard let key = Keychain.key(account: Keychain.googleSpeech) else { throw SpeechError.missingKey }
+        let audio = try await GoogleSpeech.synthesize(text, languageId: languageId, key: key)
+        cache.setObject(audio as NSData, forKey: cacheKey)
+        return audio
+    }
+
+    // MARK: macOS voices
+
+    private func speakWithSystemVoice(_ text: String, languageId: String?) {
+        let utterance = AVSpeechUtterance(string: text)
+        let chosen = languageId.flatMap { AppModel.shared.config.speech.systemVoices[$0] }
+        let code = Language.find(languageId)?.speechCode
+            ?? NLLanguageRecognizer.dominantLanguage(for: text)?.rawValue
+        if let chosen, let voice = AVSpeechSynthesisVoice(identifier: chosen) {
+            utterance.voice = voice
+        } else if let code, let voice = Self.voices(for: code).first ?? AVSpeechSynthesisVoice(language: code) {
             utterance.voice = voice
         }
-        currentUtterance = ObjectIdentifier(utterance)
-        playingId = id
+        current = ObjectIdentifier(utterance)
         synth.speak(utterance)
     }
 
-    private static func bestVoice(for code: String) -> AVSpeechSynthesisVoice? {
-        let prefix = String(code.prefix(2))
-        let voices = AVSpeechSynthesisVoice.speechVoices().filter {
-            $0.language == code || $0.language.hasPrefix(prefix)
+    /// Installed voices for a language, best first: exact region, then quality.
+    static func voices(for code: String) -> [AVSpeechSynthesisVoice] {
+        let language = code.split(separator: "-").first.map(String.init) ?? code
+        return AVSpeechSynthesisVoice.speechVoices()
+            .filter { $0.language == code || $0.language.hasPrefix(language + "-") }
+            .sorted { a, b in
+                let ae = a.language == code, be = b.language == code
+                if ae != be { return ae }
+                if a.quality != b.quality { return a.quality.rawValue > b.quality.rawValue }
+                return a.name < b.name
+            }
+    }
+}
+
+enum SpeechError: LocalizedError {
+    case missingKey, noAudio
+    var errorDescription: String? {
+        switch self {
+        case .missingKey: return "No Google Cloud key. Add one in Settings → API Keys → Read Aloud."
+        case .noAudio: return "Google Cloud returned no audio."
         }
-        // Prefer exact locale, then premium/enhanced quality.
-        return voices.sorted { a, b in
-            let ae = a.language == code, be = b.language == code
-            if ae != be { return ae }
-            return a.quality.rawValue > b.quality.rawValue
-        }.first ?? AVSpeechSynthesisVoice(language: code)
+    }
+}
+
+/// Google Cloud Text-to-Speech, with the same voices the Electron app used.
+enum GoogleSpeech {
+    static func voice(for languageId: String?) -> [String: String] {
+        switch languageId {
+        case "english", nil: return ["languageCode": "en-US", "name": "en-US-Wavenet-F"]
+        case "chineseSimplified": return ["languageCode": "cmn-CN", "name": "cmn-CN-Wavenet-A"]
+        case "chineseTraditional": return ["languageCode": "cmn-TW"]
+        case "arabic": return ["languageCode": "ar-XA"]
+        default: return ["languageCode": Language.find(languageId)?.speechCode ?? "en-US"]
+        }
+    }
+
+    static func synthesize(_ text: String, languageId: String?, key: String) async throws -> Data {
+        var req = URLRequest(url: URL(string: "https://texttospeech.googleapis.com/v1/text:synthesize")!)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(key, forHTTPHeaderField: "X-Goog-Api-Key")
+        req.httpBody = try JSONSerialization.data(withJSONObject: [
+            "input": ["text": text],
+            "voice": voice(for: languageId),
+            "audioConfig": ["audioEncoding": "MP3"]
+        ])
+        let json = try await LLMClient.send(req)
+        guard let base64 = json["audioContent"] as? String, let audio = Data(base64Encoded: base64), !audio.isEmpty
+        else { throw SpeechError.noAudio }
+        return audio
     }
 }
 

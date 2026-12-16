@@ -3,24 +3,31 @@ import SwiftUI
 
 @MainActor
 final class HistoryWindowController: NSWindowController {
+    private static let defaultSize = NSSize(width: 680, height: 640)
+    static let minimumSize = NSSize(width: 560, height: 400)   // below this the toolbar hides its items
+
     init() {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 494, height: 684),
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: Self.defaultSize),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: true)
         window.title = "History"
         window.titlebarAppearsTransparent = false
         window.isReleasedWhenClosed = false
-        window.minSize = NSSize(width: 420, height: 316)
-        window.contentViewController = NSHostingController(rootView: HistoryView())
-        window.setContentSize(NSSize(width: 494, height: 684))
+        let host = NSHostingController(rootView: HistoryView()
+            .frame(minWidth: Self.minimumSize.width, maxWidth: .infinity,
+                   minHeight: Self.minimumSize.height, maxHeight: .infinity))
+        host.sizingOptions = .minSize   // the frame above becomes the window's minimum size
+        window.contentViewController = host
+        window.setContentSize(Self.defaultSize)
+        window.center()
         super.init(window: window)
+        windowFrameAutosaveName = "History"   // remembers size and position
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
     func show() {
         NSApp.activate(ignoringOtherApps: true)
-        if window?.isVisible != true { window?.center() }
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
     }

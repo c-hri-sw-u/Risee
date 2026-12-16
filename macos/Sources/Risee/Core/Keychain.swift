@@ -5,11 +5,17 @@ import Security
 enum Keychain {
     private static let service = "com.chriswu.risee.apikey"
 
-    static func apiKey(for provider: ProviderKind) -> String? {
+    /// The key for reading aloud with Google Cloud. Accounts of the text providers are their raw values.
+    static let googleSpeech = "googleCloudSpeech"
+
+    static func apiKey(for provider: ProviderKind) -> String? { key(account: provider.rawValue) }
+    static func setAPIKey(_ key: String?, for provider: ProviderKind) { setKey(key, account: provider.rawValue) }
+
+    static func key(account: String) -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: provider.rawValue,
+            kSecAttrAccount as String: account,
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne
         ]
@@ -20,11 +26,11 @@ enum Keychain {
         return (value?.isEmpty ?? true) ? nil : value
     }
 
-    static func setAPIKey(_ key: String?, for provider: ProviderKind) {
+    static func setKey(_ key: String?, account: String) {
         let base: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: provider.rawValue
+            kSecAttrAccount as String: account
         ]
         SecItemDelete(base as CFDictionary)
         guard let key, !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }

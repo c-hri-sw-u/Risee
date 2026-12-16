@@ -130,12 +130,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for item in menu.items where item.image == nil {
             if let action = item.action, let symbol = symbols[action] { item.image = Self.symbol(symbol) }
         }
+        menu.items.forEach(Self.alwaysShowImage)
         statusItem.menu = menu
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         eyeMenuItem.title = eye.isVisible ? "Hide Eye Panel" : "Show Eye Panel"
         eyeMenuItem.image = Self.symbol(eye.isVisible ? "eye.slash" : "eye")
+    }
+
+    /// macOS 27 hides most menu images unless the item asks for them (NSMenuItem.preferredImageVisibility,
+    /// 1 = visible). Set by name so the app still builds with older SDKs.
+    static func alwaysShowImage(_ item: NSMenuItem) {
+        guard item.responds(to: Selector(("setPreferredImageVisibility:"))) else { return }
+        item.setValue(1, forKey: "preferredImageVisibility")
     }
 
     private static func symbol(_ name: String) -> NSImage? {
