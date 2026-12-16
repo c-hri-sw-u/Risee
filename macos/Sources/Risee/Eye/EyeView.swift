@@ -1,0 +1,365 @@
+import SwiftUI
+
+@MainActor
+@Observable
+final class EyeState {
+    var isLeftSide = true
+    @ObservationIgnored var onOpenHistory: () -> Void = {}
+    @ObservationIgnored var onOpenSettings: () -> Void = {}
+    @ObservationIgnored var onHeight: (CGFloat) -> Void = { _ in }
+}
+
+private struct EyePalette {
+    let border, card, cardText, index, blurLayer, actionBg, actionBgSecondary, actionText, hover, pillBg, pillBorder, pillText: Color
+
+    static let light = EyePalette(
+        border: Color(r: 156, g: 163, b: 175, a: 0.3), card: Color(hex: 0x1A1A1A), cardText: Color(hex: 0xF0F0F0),
+        index: Color(hex: 0x6B7280), blurLayer: Color.white.opacity(0.1), actionBg: Color(hex: 0x262626),
+        actionBgSecondary: Color(hex: 0x969696), actionText: Color(hex: 0xE5E7EB), hover: Color(hex: 0x666666),
+        pillBg: Color(hex: 0x1A1A1A, alpha: 0xEE / 255), pillBorder: Color(r: 30, g: 30, b: 30, a: 0.2), pillText: .white)
+
+    static let dark = EyePalette(
+        border: Color(r: 156, g: 163, b: 175, a: 0.5), card: .white, cardText: .black,
+        index: Color(hex: 0x9CA3AF), blurLayer: Color.white.opacity(0.2), actionBg: .white,
+        actionBgSecondary: Color(hex: 0xCBCBCB), actionText: Color(hex: 0x1F2937), hover: Color(hex: 0xD1D5DB),
+        pillBg: Color(hex: 0xFFFFFF, alpha: 0xEE / 255), pillBorder: Color(r: 200, g: 200, b: 200, a: 0.2),
+        pillText: Color(hex: 0x1A1A1A))
+}
+
+/// The floating "eye" review panel (port of ReviewPanel.tsx).
+struct EyeView: View {
+    let state: EyeState
+    let dragger: WindowDragger
+    @Environment(\.colorScheme) private var scheme
+    private var model: AppModel { AppModel.shared }
+
+    @State private var panelHovered = false
+    @State private var interactiveHovers = Set<String>()
+    @State private var eyeDragging = false
+    @State private var eyePressed = false
+
+    private var p: EyePalette { scheme == .dark ? .dark : .light }
+
+    // MARK: Data (same rules as the Electron panel)
+
+    private var uniqueProcesses: [String] {
+        Array(Set(model.history.filter { $0.deletedAt == nil }.map(\.processId).filter { !$0.isEmpty })).sorted()
+    }
+
+    private var currentProcessId: String? {
+        let u = uniqueProcesses
+        if let sel = model.config.eyeSelectedProcessId, u.contains(sel) { return sel }
+        if u.contains("translate") { return "translate" }
+        return u.first
+    }
+
+    private var threshold: Int { model.threshold(for: currentProcessId) }
+
+    private var eligible: [HistoryEntry] {
+        let t = threshold
+        let pid = currentProcessId
+        return model.history.filter { e in
+            e.deletedAt == nil && e.input.utf16.count < t && e.output.utf16.count < t
+                && (pid == nil || e.processId == pid)
+        }
+    }
+
+    private var shown: [HistoryEntry] { Array(eligible.prefix(model.config.eyeEntryLimit)) }
+
+    // MARK: View
+
+    var body: some View {
+        let collapsed = model.config.eyeToolbarCollapsed
+        VStack(alignment: .leading, spacing: 4) {
+            toolbar(collapsed: collapsed)
+            if shown.isEmpty {
+                Text("No recent short history")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.gray)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+            } else {
+                ForEach(Array(shown.enumerated()), id: \.element.id) { index, item in
+                    entry(item, index: index)
+                }
+            }
+        }
+        .padding(6)
+        .background(
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(p.border, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+        )
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .frame(width: 200)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(GeometryReader { geo in
+            Color.clear.onAppear { state.onHeight(geo.size.height) }
+                .onChange(of: geo.size.height) { _, h in state.onHeight(h) }
+        })
+        .opacity(panelHovered && interactiveHovers.isEmpty && !eyeDragging ? 0 : 1)
+        .animation(.easeInOut(duration: 0.6), value: panelHovered && interactiveHovers.isEmpty)
+        .trackingHover { panelHovered = $0 }
+    }
+
+    private func interactive(_ id: String) -> some ViewModifier {
+        InteractiveZone(id: id, hovers: $interactiveHovers)
+    }
+
+    // MARK: Toolbar
+
+    @ViewBuilder
+    private func toolbar(collapsed: Bool) -> some View {
+        HStack(spacing: 4) {
+            eyeButton(collapsed: collapsed)
+            if collapsed {
+                Text("👈 Click to Unfold Toolbar")
+                    .font(.system(size: 10, weight: .medium))
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .foregroundStyle(scheme == .dark ? Color.black : Color.white)
+                    .background(Capsule().fill(scheme == .dark ? Color.white.opacity(0.2) : Color.black.opacity(0.2)))
+                    .transition(.scale.combined(with: .opacity))
+            } else {
+                pill {
+                    PillButton(title: "<", hover: p.hover) { cycleProcess(-1) }
+                    HStack(spacing: 3) {
+                        Text(model.action(id: currentProcessId)?.icon ?? "")
+                        Text(processName).lineLimit(1).truncationMode(.tail)
+                    }
+                    .frame(maxWidth: 100)
+                    PillButton(title: ">", hover: p.hover) { cycleProcess(1) }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .modifier(interactive("row1"))
+
+        if !collapsed {
+            HStack(spacing: 4) {
+                pill {
+                    PillButton(title: "-", hover: p.hover, disabled: model.config.eyeEntryLimit <= 1) {
+                        let effective = min(model.config.eyeEntryLimit, eligible.count)
+                        model.config.eyeEntryLimit = max(1, effective - 1)
+                    }
+                    Text("👁️ \(shown.count)")
+                    PillButton(title: "+", hover: p.hover, disabled: model.config.eyeEntryLimit >= eligible.count) {
+                        if model.config.eyeEntryLimit < eligible.count { model.config.eyeEntryLimit += 1 }
+                    }
+                }
+                pill {
+                    PillButton(title: "-", hover: p.hover, disabled: threshold <= 10) {
+                        if let pid = currentProcessId { model.config.processThresholds[pid] = max(10, threshold - 10) }
+                    }
+                    Text("🚧 \(threshold)")
+                    PillButton(title: "+", hover: p.hover) {
+                        if let pid = currentProcessId { model.config.processThresholds[pid] = threshold + 10 }
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .modifier(interactive("row2"))
+
+            HStack {
+                pill { PillButton(title: "🕑 History", hover: p.hover) { state.onOpenHistory() } }
+                Spacer()
+                pill { PillButton(title: "⚙️ Settings", hover: p.hover) { state.onOpenSettings() } }
+            }
+            .modifier(interactive("row3"))
+        }
+    }
+
+    private var processName: String {
+        guard let pid = currentProcessId else { return "None" }
+        return model.action(id: pid)?.name ?? pid
+    }
+
+    private func cycleProcess(_ delta: Int) {
+        let u = uniqueProcesses
+        guard !u.isEmpty else { return }
+        let idx = currentProcessId.flatMap { u.firstIndex(of: $0) } ?? 0
+        model.config.eyeSelectedProcessId = u[(idx + delta + u.count) % u.count]
+    }
+
+    private func pill<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        HStack(spacing: 2) { content() }
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(p.pillText)
+            .background(Capsule().fill(p.pillBg))
+            .overlay(Capsule().strokeBorder(p.pillBorder, lineWidth: 1))
+            .shadow(color: .black.opacity(0.05), radius: 1, y: 1)
+    }
+
+    private func eyeButton(collapsed: Bool) -> some View {
+        EyeIcon(closed: collapsed)
+            .frame(width: 20, height: 20)
+            .padding(.trailing, 4)
+            .scaleEffect(eyePressed ? 0.95 : 1)
+            .contentShape(Rectangle())
+            .onHover { inside in (inside ? NSCursor.openHand : NSCursor.arrow).set() }
+            .gesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                    .onChanged { _ in
+                        if !eyePressed { eyePressed = true; dragger.begin() }
+                        dragger.move()
+                        if dragger.hasMoved && !eyeDragging { eyeDragging = true; NSCursor.closedHand.set() }
+                    }
+                    .onEnded { _ in
+                        let moved = dragger.hasMoved
+                        dragger.end()
+                        eyePressed = false
+                        eyeDragging = false
+                        if !moved {
+                            withAnimation(.easeOut(duration: 0.3)) { model.config.eyeToolbarCollapsed.toggle() }
+                        }
+                    }
+            )
+    }
+
+    // MARK: Entries
+
+    private func entry(_ item: HistoryEntry, index: Int) -> some View {
+        let inLang = item.inputLanguage ?? LanguageDetect.detect(item.input)
+        let outLang = item.outputLanguage ?? LanguageDetect.detect(item.output)
+        let native = model.config.nativeLanguage
+        let left = state.isLeftSide
+        return VStack(alignment: left ? .leading : .trailing, spacing: 0) {
+            row(left: left) {
+                EntryCard(text: item.input, index: index + 1, blurred: inLang == native, palette: p,
+                          hovers: $interactiveHovers, zone: "in-\(item.id)")
+                ActionIcon(symbol: "speaker.wave.2", bg: p.actionBg, fg: p.actionText, hover: p.hover) {
+                    Speech.shared.speak(item.input, languageId: inLang)
+                }
+                .modifier(interactive("speak-in-\(item.id)"))
+                ActionIcon(symbol: "trash", bg: p.actionBgSecondary, fg: p.actionText, hover: p.hover) {
+                    model.trashHistory(id: item.id)
+                }
+                .modifier(interactive("trash-\(item.id)"))
+            }
+            row(left: left) {
+                EntryCard(text: item.output, index: index + 1, blurred: outLang == native, palette: p,
+                          hovers: $interactiveHovers, zone: "out-\(item.id)")
+                ActionIcon(symbol: "speaker.wave.2", bg: p.actionBg, fg: p.actionText, hover: p.hover) {
+                    Speech.shared.speak(item.output, languageId: outLang)
+                }
+                .modifier(interactive("speak-out-\(item.id)"))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: left ? .leading : .trailing)
+    }
+
+    @ViewBuilder
+    private func row<Content: View>(left: Bool, @ViewBuilder _ content: () -> Content) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            if left {
+                content()
+                Spacer(minLength: 0)
+            } else {
+                Spacer(minLength: 0)
+                content().environment(\.layoutDirection, .rightToLeft)
+            }
+        }
+    }
+}
+
+private struct InteractiveZone: ViewModifier {
+    let id: String
+    @Binding var hovers: Set<String>
+    func body(content: Content) -> some View {
+        content.trackingHover { inside in
+            if inside { hovers.insert(id) } else { hovers.remove(id) }
+        }
+    }
+}
+
+private struct EyeIcon: View {
+    let closed: Bool
+    var body: some View {
+        if let img = NSImage(named: closed ? "eyes_closed" : "eyes_opened")
+            ?? Bundle.main.image(forResource: closed ? "eyes_closed" : "eyes_opened") {
+            Image(nsImage: img).resizable().interpolation(.high).scaledToFit()
+        } else {
+            Image(systemName: closed ? "eye.slash" : "eye").resizable().scaledToFit()
+        }
+    }
+}
+
+private struct PillButton: View {
+    let title: String
+    let hover: Color
+    var disabled = false
+    let action: () -> Void
+    @State private var isHover = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .padding(.horizontal, 8).padding(.vertical, 2)
+                .background(Capsule().fill(isHover && !disabled ? hover : .clear))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .opacity(disabled ? 0.2 : 1)
+        .onHover { isHover = $0 }
+    }
+}
+
+private struct ActionIcon: View {
+    let symbol: String
+    let bg: Color
+    let fg: Color
+    let hover: Color
+    let action: () -> Void
+    @State private var isHover = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(fg)
+                .frame(width: 24, height: 24)
+                .background(RoundedRectangle(cornerRadius: 4).fill(isHover ? hover : bg))
+                .shadow(color: .black.opacity(0.05), radius: 1, y: 1)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHover = $0 }
+    }
+}
+
+private struct EntryCard: View {
+    let text: String
+    let index: Int
+    let blurred: Bool
+    fileprivate let palette: EyePalette
+    @Binding var hovers: Set<String>
+    let zone: String
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 4) {
+            Text("\(index)")
+                .font(.system(size: 8, weight: .medium))
+                .foregroundStyle(palette.index)
+                .padding(.top, 3)
+            Text(text)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(palette.cardText)
+                .fixedSize(horizontal: false, vertical: true)
+                .blur(radius: blurred && !hovering ? 3 : 0)
+                .environment(\.layoutDirection, .leftToRight)
+        }
+        .environment(\.layoutDirection, .leftToRight)
+        .padding(.horizontal, 6).padding(.vertical, 4)
+        .background(RoundedRectangle(cornerRadius: 4).fill(palette.card))
+        .overlay(RoundedRectangle(cornerRadius: 4).fill(blurred && !hovering ? palette.blurLayer : .clear))
+        .clipShape(RoundedRectangle(cornerRadius: 4))
+        .shadow(color: .black.opacity(0.05), radius: 1, y: 1)
+        .help(text)
+        .animation(.easeInOut(duration: 0.2), value: hovering)
+        .trackingHover { inside in
+            hovering = inside
+            guard blurred else { return }
+            if inside { hovers.insert(zone) } else { hovers.remove(zone) }
+        }
+    }
+}
