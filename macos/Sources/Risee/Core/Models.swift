@@ -58,6 +58,11 @@ struct Language: Identifiable, Hashable {
         return all.first { $0.id == id }
     }
 
+    /// "chineseSimplified" → "Chinese Simplified"
+    var englishName: String {
+        id.prefix(1).uppercased() + id.dropFirst().map { $0.isUppercase ? " \($0)" : "\($0)" }.joined()
+    }
+
     static func label(for id: String) -> String { find(id)?.label ?? id }
 }
 

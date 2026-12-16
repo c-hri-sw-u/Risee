@@ -31,6 +31,7 @@ struct HistoryView: View {
     @State private var search = ""
     @State private var filter: String = "__all__"
     @State private var showTrash = false
+    @State private var pendingDelete: HistoryEntry?
 
     private var entries: [HistoryEntry] {
         model.history.filter { e in
@@ -65,7 +66,7 @@ struct HistoryView: View {
                     Divider()
                     if showTrash {
                         Button("Restore") { model.restoreHistory(id: e.id) }
-                        Button("Delete Forever", role: .destructive) { model.deleteHistoryForever(id: e.id) }
+                        Button("Delete Forever…", role: .destructive) { pendingDelete = e }
                     } else {
                         Button("Move to Trash", role: .destructive) { model.trashHistory(id: e.id) }
                     }
@@ -77,6 +78,14 @@ struct HistoryView: View {
                 ContentUnavailableView(showTrash ? "Trash is empty" : "No history yet",
                                        systemImage: showTrash ? "trash" : "clock")
             }
+        }
+        .alert("Delete this entry forever?",
+               isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+               presenting: pendingDelete) { entry in
+            Button("Delete", role: .destructive) { model.deleteHistoryForever(id: entry.id) }
+            Button("Cancel", role: .cancel) {}.keyboardShortcut(.defaultAction)
+        } message: { _ in
+            Text("You can't undo this.")
         }
         .searchable(text: $search, placement: .toolbar)
         .toolbar {

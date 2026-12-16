@@ -72,6 +72,41 @@ struct GeneralPane: View {
 
 struct LanguagesPane: View {
     private var model: AppModel { .shared }
+    @State private var selection: String?
+    private static let rowHeight: CGFloat = 32
+
+    private var languageList: some View {
+        List(selection: $selection) {
+            ForEach(model.config.targetLanguages, id: \.self) { id in
+                HStack(spacing: 6) {
+                    Text(Language.label(for: id))
+                    if let name = Language.find(id)?.englishName, name != Language.label(for: id) {
+                        Text(name).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+                .frame(height: Self.rowHeight)
+                .listRowInsets(EdgeInsets(top: 0, leading: 2, bottom: 0, trailing: 2))
+                .listRowSeparator(.hidden)
+                .tag(id)
+                .contextMenu { Button("Remove") { remove(id) } }
+            }
+            .onMove { from, to in model.config.targetLanguages.move(fromOffsets: from, toOffset: to) }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .scrollDisabled(model.config.targetLanguages.count <= 6)
+        .environment(\.defaultMinListRowHeight, Self.rowHeight)
+        .frame(height: CGFloat(min(model.config.targetLanguages.count, 6)) * Self.rowHeight)
+        .onDeleteCommand { removeSelected() }
+    }
+
+    private func removeSelected() { if let selection { remove(selection) } }
+
+    private func remove(_ id: String) {
+        model.config.targetLanguages.removeAll { $0 == id }
+        if selection == id { selection = nil }
+    }
 
     var body: some View {
         @Bindable var model = model
@@ -86,31 +121,27 @@ struct LanguagesPane: View {
             }
 
             Section {
-                List {
-                    ForEach(model.config.targetLanguages, id: \.self) { id in
-                        HStack {
-                            Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
-                            Text(Language.label(for: id))
-                            Spacer()
-                            Button {
-                                model.config.targetLanguages.removeAll { $0 == id }
-                            } label: {
-                                Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
+                VStack(spacing: 0) {
+                    if model.config.targetLanguages.isEmpty {
+                        Text("No languages yet").foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, minHeight: Self.rowHeight)
+                    } else {
+                        languageList
+                    }
+                    Divider()
+                    ListButtonBar(canRemove: selection != nil, addHelp: "Add Language", removeHelp: "Remove Language",
+                                  remove: { removeSelected() }) {
+                        ForEach(Language.all.filter {
+                            !model.config.targetLanguages.contains($0.id) && $0.id != model.config.nativeLanguage
+                        }) { lang in
+                            Button("\(lang.label) – \(lang.englishName)") {
+                                model.config.targetLanguages.append(lang.id)
+                                selection = lang.id
                             }
-                            .buttonStyle(.plain)
-                            .help("Remove")
                         }
                     }
-                    .onMove { from, to in model.config.targetLanguages.move(fromOffsets: from, toOffset: to) }
                 }
-                Menu("Add Language") {
-                    ForEach(Language.all.filter {
-                        !model.config.targetLanguages.contains($0.id) && $0.id != model.config.nativeLanguage
-                    }) { lang in
-                        Button(lang.label) { model.config.targetLanguages.append(lang.id) }
-                    }
-                }
-                .fixedSize()
+                .listRowInsets(EdgeInsets())
             } header: {
                 Text("Languages I'm learning")
             } footer: {
@@ -212,57 +243,101 @@ struct APIKeysPane: View {
 struct ActionsPane: View {
     private var model: AppModel { .shared }
     @State private var selection: String?
+    @State private var pendingDelete: Action?
 
     var body: some View {
-        HSplitView {
-            VStack(spacing: 0) {
-                List(selection: $selection) {
-                    ForEach(model.actions) { action in
-                        HStack(spacing: 6) {
-                            Text(action.icon ?? "•")
-                            Text(action.name)
-                        }
-                        .tag(action.id)
-                    }
-                    .onMove { from, to in model.actions.move(fromOffsets: from, toOffset: to) }
-                }
-                Divider()
-                HStack(spacing: 0) {
-                    Button { add() } label: { Image(systemName: "plus").frame(width: 24, height: 20) }
-                        .help("Add Action")
-                    Button { remove() } label: { Image(systemName: "minus").frame(width: 24, height: 20) }
-                        .disabled(selectedIndex == nil || model.actions.count <= 1)
-                        .help("Delete Action")
-                    Spacer()
-                }
-                .buttonStyle(.borderless)
-                .padding(4)
+        HStack(alignment: .top, spacing: 20) {
+            sidebar.frame(width: 180)
+            if let action = model.action(id: selection) {
+                detail(action)
+            } else {
+                Text("Select an action").foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(minWidth: 160, idealWidth: 180, maxWidth: 220)
-
-            Group {
-                if let action = model.action(id: selection) {
-                    Form {
-                        TextField("Icon", text: Binding(
-                            get: { model.action(id: action.id)?.icon ?? "" },
-                            set: { icon in edit(action.id) { $0.icon = String(icon.prefix(2)) } }))
-                        TextField("Name", text: field(action, \.name))
-                        Toggle("Save results to history", isOn: field(action, \.addToHistory))
-                        Section("Instructions") {
-                            TextEditor(text: field(action, \.prompt))
-                                .font(.body)
-                                .frame(minHeight: 140)
-                        }
-                    }
-                    .formStyle(.grouped)
-                } else {
-                    Text("Select an action").foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            }
-            .frame(minWidth: 320)
         }
+        .padding(20)
         .onAppear { if selection == nil { selection = model.actions.first?.id } }
+        .alert(deleteTitle, isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+               presenting: pendingDelete) { action in
+            Button("Delete", role: .destructive) { remove(action.id) }
+            Button("Cancel", role: .cancel) {}.keyboardShortcut(.defaultAction)
+        } message: { _ in
+            Text("You can't undo this. Results already saved in History stay there.")
+        }
+    }
+
+    private var deleteTitle: String {
+        guard let a = pendingDelete else { return "" }
+        return "Delete “\([a.icon ?? "", a.name].filter { !$0.isEmpty }.joined(separator: " "))”?"
+    }
+
+    private var sidebar: some View {
+        VStack(spacing: 0) {
+            List(selection: $selection) {
+                ForEach(model.actions) { action in
+                    HStack(spacing: 8) {
+                        Text(action.icon ?? "").frame(width: 20)
+                        Text(action.name.isEmpty ? "Untitled" : action.name).lineLimit(1)
+                    }
+                    .padding(.vertical, 3)
+                    .listRowSeparator(.hidden)
+                    .tag(action.id)
+                    .contextMenu {
+                        Button("Delete…", role: .destructive) { askToDelete(action.id) }
+                            .disabled(model.actions.count <= 1)
+                    }
+                }
+                .onMove { from, to in model.actions.move(fromOffsets: from, toOffset: to) }
+            }
+            .listStyle(.inset)
+            .scrollContentBackground(.hidden)
+            .onDeleteCommand { askToDelete(selection) }
+            Divider()
+            ListButtonBar(canRemove: selectedIndex != nil && model.actions.count > 1,
+                          addHelp: "Add Action", removeHelp: "Delete Action",
+                          add: { add() }, remove: { askToDelete(selection) })
+        }
+        .fieldBox()
+    }
+
+    private func detail(_ action: Action) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
+                GridRow {
+                    Text("Icon")
+                    EmojiField(text: Binding(
+                        get: { model.action(id: action.id)?.icon ?? "" },
+                        set: { icon in edit(action.id) { $0.icon = icon } }))
+                        .frame(width: 36, height: 28)
+                        .help("Click to choose an emoji")
+                }
+                GridRow {
+                    Text("Name")
+                    TextField("Name", text: field(action, \.name)).labelsHidden().textFieldStyle(.roundedBorder)
+                }
+                GridRow {
+                    Text("History")
+                    Toggle("Save results to history", isOn: field(action, \.addToHistory)).toggleStyle(.checkbox)
+                }
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Instructions")
+                TextEditor(text: field(action, \.prompt))
+                    .font(.body)
+                    .scrollContentBackground(.hidden)
+                    .overlay(alignment: .topLeading) {
+                        if action.prompt.isEmpty {
+                            Text("What should this action do with the text?")
+                                .foregroundStyle(.tertiary).padding(.leading, 5).allowsHitTesting(false)
+                        }
+                    }
+                    .padding(8)
+                    .frame(maxHeight: .infinity)
+                    .fieldBox()
+                    .accessibilityLabel("Instructions")
+            }
+        }
+        .id(action.id)   // separate undo history and focus per action
     }
 
     // Look actions up by id: a field can still be read once after its action was deleted.
@@ -280,14 +355,20 @@ struct ActionsPane: View {
 
     private func add() {
         let a = Action(id: UUID().uuidString.lowercased(), name: "New Action", icon: "✨",
-                       prompt: "Describe what this action should do with the text.", addToHistory: true, isPreset: false)
+                       prompt: "", addToHistory: true, isPreset: false)
         model.actions.append(a)
         selection = a.id
     }
 
-    private func remove() {
-        guard let i = selectedIndex, model.actions.count > 1 else { return }
+    /// Every way to delete an action goes through the confirmation alert.
+    private func askToDelete(_ id: String?) {
+        guard model.actions.count > 1 else { return }
+        pendingDelete = model.action(id: id)
+    }
+
+    private func remove(_ id: String) {
+        guard model.actions.count > 1, let i = model.actions.firstIndex(where: { $0.id == id }) else { return }
         model.actions.remove(at: i)
-        selection = model.actions[min(i, model.actions.count - 1)].id
+        if selection == id { selection = model.actions[min(i, model.actions.count - 1)].id }
     }
 }
