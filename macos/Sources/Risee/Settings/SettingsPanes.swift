@@ -149,7 +149,8 @@ struct APIKeysPane: View {
 
                 LabeledContent("API key") {
                     HStack {
-                        SecureField("Paste your key", text: $keyDraft)
+                        SecureField("API key", text: $keyDraft, prompt: Text("Paste your key"))
+                            .labelsHidden()
                             .textFieldStyle(.roundedBorder)
                             .onSubmit { Keychain.setAPIKey(keyDraft, for: kind) }
                             .onChange(of: keyDraft) { _, v in Keychain.setAPIKey(v, for: kind); testState = .idle }

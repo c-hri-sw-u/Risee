@@ -7,6 +7,12 @@ final class FloatingPanel: NSPanel {
     override var canBecomeKey: Bool { allowsKey }
     override var canBecomeMain: Bool { false }
 
+    /// While we drag the panel, report its starting frame to accessibility clients. Window managers
+    /// such as Rectangle detect a window drag by watching that frame, and would offer to snap the
+    /// panel to half the screen when the pointer reaches an edge.
+    var frameReportedWhileDragging: NSRect?
+    override func accessibilityFrame() -> NSRect { frameReportedWhileDragging ?? super.accessibilityFrame() }
+
     init(size: NSSize) {
         super.init(contentRect: NSRect(origin: .zero, size: size),
                    styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],

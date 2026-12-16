@@ -137,7 +137,8 @@ struct EyeView: View {
             if collapsed {
                 Text("👈 Click to Unfold Toolbar")
                     .font(.system(size: 10, weight: .medium))
-                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .padding(.horizontal, 6).padding(.vertical, 4)
                     .foregroundStyle(scheme == .dark ? Color.black : Color.white)
                     .background(Capsule().fill(scheme == .dark ? Color.white.opacity(0.2) : Color.black.opacity(0.2)))
                     .transition(.scale.combined(with: .opacity))

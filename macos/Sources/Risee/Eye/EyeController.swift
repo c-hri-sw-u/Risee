@@ -36,6 +36,12 @@ final class EyeController {
         panel.contentView = host
         dragger.attach(panel)
         self.panel = panel
+        // If another app moves or resizes the panel (a window manager, say), put it back.
+        for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: panel, queue: .main) { [weak self] _ in
+                DispatchQueue.main.async { self?.place() }
+            }
+        }
         state.edge = model.config.eyeEdge
         place()
         return panel
@@ -72,7 +78,11 @@ final class EyeController {
         guard let screen else { return }
         let frame = EyePlacement.frame(topLeft: anchor, contentHeight: contentHeight, edge: state.edge,
                                        expanded: state.isExpanded, in: screen.visibleFrame)
-        if panel.frame != frame { panel.setFrame(frame, display: true) }
+        let now = panel.frame
+        if abs(now.minX - frame.minX) > 1 || abs(now.minY - frame.minY) > 1
+            || abs(now.width - frame.width) > 1 || abs(now.height - frame.height) > 1 {
+            panel.setFrame(frame, display: true)
+        }
         state.isLeftSide = frame.minX < screen.frame.midX
     }
 

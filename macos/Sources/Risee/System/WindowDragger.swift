@@ -2,7 +2,8 @@ import AppKit
 
 /// Moves a borderless window by following the mouse ourselves instead of using a system window drag.
 /// A system drag (performDrag / isMovableByWindowBackground) lets macOS offer window tiling when the
-/// window touches a screen edge — that is what broke the eye panel's layout in the Electron app.
+/// window touches a screen edge. Third-party window managers do the same for any window that moves
+/// during a drag (see FloatingPanel.frameReportedWhileDragging). Either breaks the panels' layout.
 /// Here the window is simply clamped to the visible area of the screen under the cursor.
 @MainActor
 final class WindowDragger {
@@ -22,6 +23,7 @@ final class WindowDragger {
         startMouse = NSEvent.mouseLocation
         startOrigin = window.frame.origin
         isDragging = true
+        (window as? FloatingPanel)?.frameReportedWhileDragging = window.frame
         hasMoved = false
     }
 
@@ -39,6 +41,11 @@ final class WindowDragger {
     func end() {
         guard isDragging else { return }
         isDragging = false
+        // Window managers handle the same mouse-up; let them finish before the real frame shows.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self, !self.isDragging else { return }
+            (self.window as? FloatingPanel)?.frameReportedWhileDragging = nil
+        }
         if hasMoved, let window { onMoved?(window.frame.origin) }
     }
 
