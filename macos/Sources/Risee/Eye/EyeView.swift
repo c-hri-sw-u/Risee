@@ -41,6 +41,7 @@ struct EyeView: View {
     @State private var interactiveHovers = Set<String>()
     @State private var dragging = false
     @State private var handleHover = false
+    @State private var eyeHover = false
 
     private var p: EyePalette { scheme == .dark ? .dark : .light }
 
@@ -88,6 +89,7 @@ struct EyeView: View {
             panelHovered = false
             interactiveHovers = []
             handleHover = false
+            eyeHover = false
         }
     }
 
@@ -222,22 +224,41 @@ struct EyeView: View {
     }
 
     /// Closed eyes: text in the user's own language is blurred. Open eyes: everything is readable.
+    /// A click switches between the two; dragging moves the panel, like the handle.
     private var eyeButton: some View {
         let blurs = model.config.eyeBlursNative
         let label = blurs ? "Show text in my language" : "Blur text in my language"
-        return Button { model.config.eyeBlursNative.toggle() } label: {
-            EyeIcon(closed: blurs)
-                .frame(width: 20, height: 20)
-                .padding(.trailing, 4)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(label)
-        .accessibilityLabel(label)
-        .onHover { inside in (inside ? NSCursor.pointingHand : NSCursor.arrow).set() }
+        return EyeIcon(closed: blurs)
+            .frame(width: 20, height: 20)
+            .padding(.trailing, 4)
+            .contentShape(Rectangle())
+            .help("\(label). Drag to move.")
+            .accessibilityElement()
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { model.config.eyeBlursNative.toggle() }
+            .onHover { inside in
+                eyeHover = inside
+                if !dragging { (inside ? NSCursor.pointingHand : NSCursor.arrow).set() }
+            }
+            .gesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                    .onChanged { _ in
+                        if !dragger.isDragging { dragger.begin() }
+                        dragger.move()
+                        if dragger.hasMoved && !dragging { dragging = true; NSCursor.closedHand.set() }
+                    }
+                    .onEnded { _ in
+                        let moved = dragger.hasMoved
+                        dragger.end()
+                        dragging = false
+                        (eyeHover ? NSCursor.pointingHand : NSCursor.arrow).set()
+                        if !moved { model.config.eyeBlursNative.toggle() }
+                    }
+            )
     }
 
-    /// The only place the panel can be dragged from.
+    /// The obvious place to drag the panel from.
     private var moveHandle: some View {
         pill {
             Image(systemName: "hand.raised")
