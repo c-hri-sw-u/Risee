@@ -192,6 +192,9 @@ final class QuickInputState {
         focusToken += 1
     }
 
+    /// False while looking at the actions of another page than the one the result came from.
+    var showsActiveProcess: Bool { activeProcessId != nil && selectedProcessId == activeProcessId }
+
     // MARK: Paging
 
     func prevProcessPage() { guard processPageCount > 1 else { return }; processPage = (processPage - 1 + processPageCount) % processPageCount; processPageChanged() }
@@ -199,11 +202,15 @@ final class QuickInputState {
     func homeProcessPage() { processPage = 0; processPageChanged() }
 
     private func processPageChanged() {
-        if activeProcessId == nil {
+        // The languages are laid out around the selected action, so it always has to be one on this page.
+        if let active = activeProcessId, processSpecs.contains(where: { $0.id == active }) {
+            selectedProcessId = active
+            layer = .language
+            selectedLanguage = activeLanguage
+        } else {
             selectedProcessId = processSpecs.first?.id
             layer = .process
             selectedLanguage = nil
-            activeLanguage = nil
         }
     }
 
@@ -316,6 +323,7 @@ final class QuickInputState {
                 case Self.dragId, Self.instructionId: return
                 default:
                     activeProcessId = sel
+                    activeLanguage = nil
                     layer = .language
                     selectedLanguage = layout.languages.first?.id
                 }
