@@ -47,10 +47,12 @@ enum LLMClient {
         if settings.kind == .openRouter {
             req.setValue("Risee", forHTTPHeaderField: "X-Title")
         }
-        req.httpBody = try JSONSerialization.data(withJSONObject: [
+        var body: [String: Any] = [
             "model": settings.model,
             "messages": messages.map { ["role": $0.role, "content": $0.content] }
-        ])
+        ]
+        if settings.model == settings.kind.defaultModel { body.merge(settings.kind.quickAnswerFields) { $1 } }
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
         let json = try await send(req)
         let choices = json["choices"] as? [[String: Any]]
         let message = choices?.first?["message"] as? [String: Any]
@@ -70,10 +72,11 @@ enum LLMClient {
         req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         var body: [String: Any] = [
             "model": model,
-            "max_tokens": 4096,
+            "max_tokens": 16000,
             "messages": rest.map { ["role": $0.role, "content": $0.content] }
         ]
         if !system.isEmpty { body["system"] = system }
+        if model == ProviderKind.anthropic.defaultModel { body.merge(ProviderKind.anthropic.quickAnswerFields) { $1 } }
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
         let json = try await send(req)
         let blocks = json["content"] as? [[String: Any]] ?? []

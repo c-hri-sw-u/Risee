@@ -52,25 +52,15 @@ struct HistoryView: View {
     var body: some View {
         List {
             ForEach(entries) { e in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text("\(model.action(id: e.processId)?.icon ?? "") \(model.action(id: e.processId)?.name ?? e.processId)")
-                            .font(.caption).foregroundStyle(.secondary)
-                        Spacer()
-                        Text(Date(timeIntervalSince1970: e.createdAt / 1000), style: .relative)
-                            .font(.caption).foregroundStyle(.tertiary)
-                    }
-                    Text(e.input).textSelection(.enabled)
-                    Text(e.output).foregroundStyle(.secondary).textSelection(.enabled)
-                }
-                .padding(.vertical, 4)
+                HistoryRow(entry: e, inTrash: showTrash) { pendingDelete = e }
+                .listRowSeparator(.hidden)
                 .contextMenu {
                     Button("Copy Result") {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(e.output, forType: .string)
                     }
-                    Button(Speech.shared.playingId == "history-\(e.id)" ? "Stop Speaking" : "Speak Result") {
-                        Speech.shared.toggle(e.output, languageId: e.outputLanguage, id: "history-\(e.id)")
+                    Button(Speech.shared.playingId == "history-out-\(e.id)" ? "Stop Speaking" : "Speak Result") {
+                        Speech.shared.toggle(e.output, languageId: e.outputLanguageId, id: "history-out-\(e.id)")
                     }
                     Divider()
                     if showTrash {

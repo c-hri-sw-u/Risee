@@ -280,6 +280,72 @@ private struct SampleButton: View {
     }
 }
 
+/// Shows the chosen model and opens the provider's own list of models to choose another.
+struct ModelPicker: View {
+    let apiKey: String
+    @State private var open = false
+    private var model: AppModel { .shared }
+    private var catalog: ModelCatalog { .shared }
+
+    var body: some View {
+        let settings = model.config.provider
+        let list = catalog.list(settings)
+        let loading = catalog.isLoading(settings)
+        VStack(alignment: .trailing, spacing: 4) {
+            HStack(spacing: 6) {
+                Button { open = true } label: {
+                    HStack(spacing: 4) {
+                        Text(settings.model.isEmpty ? "Choose…" : settings.model).lineLimit(1).truncationMode(.middle)
+                        Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold))
+                    }
+                }
+                .popover(isPresented: $open, arrowEdge: .bottom) {
+                    SearchList(prompt: "Search, or type a model ID", items: Self.items(list, kind: settings.kind),
+                               selected: settings.model, allowsCustom: true) { id in
+                        model.config.provider.model = id
+                        open = false
+                    }
+                }
+                if loading {
+                    ProgressView().controlSize(.small).frame(width: 20)
+                } else {
+                    Button { refresh(force: true) } label: { Image(systemName: "arrow.clockwise").frame(width: 20) }
+                        .buttonStyle(.borderless).disabled(apiKey.isEmpty)
+                        .help("Update the list of models").accessibilityLabel("Update the list of models")
+                }
+            }
+            if let error = catalog.error(settings) {
+                note("Couldn't load the list: \(error)")
+            } else if let list, !list.isEmpty, !settings.model.isEmpty, !list.contains(where: { $0.id == settings.model }) {
+                note("This model isn't in the provider's list. It may have been retired.")
+            }
+        }
+        // Waits for typing to pause, so a key is not tried letter by letter.
+        .task(id: "\(settings.kind.rawValue)|\(settings.baseURL)|\(apiKey)") {
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            if !Task.isCancelled { refresh(force: false) }
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.caption).foregroundStyle(.orange).lineLimit(2).help(text)
+    }
+
+    private func refresh(force: Bool) {
+        let settings = model.config.provider
+        Task { await catalog.load(settings, apiKey: apiKey, force: force) }
+    }
+
+    /// The recommended model first, then the provider's list.
+    static func items(_ list: [ModelInfo]?, kind: ProviderKind) -> [SearchItem] {
+        let best = kind.defaultModel
+        let rest = (list ?? []).filter { $0.id != best }.map { SearchItem(id: $0.id, title: $0.id, detail: $0.name) }
+        guard !best.isEmpty else { return rest }
+        let name = list?.first { $0.id == best }?.name
+        return [SearchItem(id: best, title: best, detail: name, badge: "Recommended")] + rest
+    }
+}
+
 /// The model that runs the actions.
 private struct ActionKeysForm: View {
     private var model: AppModel { .shared }
@@ -317,7 +383,7 @@ private struct ActionKeysForm: View {
                     }
                 }
 
-                TextField("Model", text: $model.config.provider.model, prompt: Text(kind.defaultModel))
+                LabeledContent("Model") { ModelPicker(apiKey: keyDraft) }
 
                 if kind == .custom {
                     TextField("Base URL", text: $model.config.provider.customBaseURL,

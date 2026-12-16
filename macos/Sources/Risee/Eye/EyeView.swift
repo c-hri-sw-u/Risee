@@ -9,6 +9,7 @@ final class EyeState {
     var showsEyeOnly: Bool { edge != nil && !isExpanded }
     @ObservationIgnored var onOpenHistory: () -> Void = {}
     @ObservationIgnored var onOpenSettings: () -> Void = {}
+    @ObservationIgnored var onClose: () -> Void = {}
     @ObservationIgnored var onExpand: () -> Void = {}
     @ObservationIgnored var onHeight: (CGFloat) -> Void = { _ in }
 }
@@ -151,6 +152,7 @@ struct EyeView: View {
             }
             Spacer(minLength: 0)
             if collapsed {
+                closeButton
                 moveHandle
                 collapseButton(collapsed: true)
             }
@@ -186,6 +188,7 @@ struct EyeView: View {
                 pill { PillButton(symbol: "clock", help: "History", large: true, hover: p.hover) { state.onOpenHistory() } }
                 pill { PillButton(symbol: "gear", help: "Settings", large: true, hover: p.hover) { state.onOpenSettings() } }
                 Spacer(minLength: 0)
+                closeButton
                 moveHandle
                 collapseButton(collapsed: false)
             }
@@ -212,6 +215,13 @@ struct EyeView: View {
             .background(Capsule().fill(p.pillBg))
             .overlay(Capsule().strokeBorder(p.pillBorder, lineWidth: 1))
             .shadow(color: .black.opacity(0.05), radius: 1, y: 1)
+    }
+
+    private var closeButton: some View {
+        pill {
+            PillButton(symbol: "xmark", help: "Hide the eye panel (reopen it from the menu bar)", large: true,
+                       hover: p.hover) { state.onClose() }
+        }
     }
 
     private func collapseButton(collapsed: Bool) -> some View {
@@ -290,8 +300,8 @@ struct EyeView: View {
     // MARK: Entries
 
     private func entry(_ item: HistoryEntry, index: Int) -> some View {
-        let inLang = item.inputLanguage ?? LanguageDetect.detect(item.input)
-        let outLang = item.outputLanguage ?? LanguageDetect.detect(item.output)
+        let inLang = item.inputLanguageId
+        let outLang = item.outputLanguageId
         let native = model.config.nativeLanguage
         let blurs = model.config.eyeBlursNative
         let left = state.isLeftSide

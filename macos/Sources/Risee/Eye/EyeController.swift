@@ -15,6 +15,7 @@ final class EyeController {
     init(openHistory: @escaping () -> Void, openSettings: @escaping () -> Void) {
         state.onOpenHistory = openHistory
         state.onOpenSettings = openSettings
+        state.onClose = { [weak self] in self?.hide() }
         state.onExpand = { [weak self] in self?.expand() }
         state.onHeight = { [weak self] h in
             self?.contentHeight = h

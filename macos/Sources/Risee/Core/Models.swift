@@ -100,6 +100,13 @@ struct HistoryEntry: Codable, Identifiable, Hashable {
     var outputLanguage: String?
     var createdAt: Double          // ms since epoch (same unit as the Electron app)
     var deletedAt: Double?
+    // Languages the user picked by hand. Detection never changes these.
+    var pickedInputLanguage: String?
+    var pickedOutputLanguage: String?
+
+    /// The input can be anything, so look at the text. The output's language was asked for, so trust that.
+    var inputLanguageId: String? { pickedInputLanguage ?? LanguageDetect.detect(input) ?? inputLanguage }
+    var outputLanguageId: String? { pickedOutputLanguage ?? outputLanguage ?? LanguageDetect.detect(output) }
 }
 
 // MARK: - Model provider (bring your own key)
@@ -125,19 +132,41 @@ enum ProviderKind: String, Codable, CaseIterable, Identifiable {
         case .openAI: return "https://api.openai.com/v1"
         case .anthropic: return "https://api.anthropic.com/v1"
         case .gemini: return "https://generativelanguage.googleapis.com/v1beta/openai"
-        case .deepSeek: return "https://api.deepseek.com/v1"
+        case .deepSeek: return "https://api.deepseek.com"
         case .custom: return ""
         }
     }
 
     var defaultModel: String {
         switch self {
+        case .openRouter: return "openai/gpt-6-luna"
+        case .openAI: return "gpt-6-luna"
+        case .anthropic: return "claude-haiku-5-5"
+        case .gemini: return "gemini-3.5-flash-lite"
+        case .deepSeek: return "deepseek-flash"
+        case .custom: return ""
+        }
+    }
+
+    /// Defaults of earlier versions. Settings that still hold one move to the current default.
+    var retiredDefault: String? {
+        switch self {
         case .openRouter: return "openai/gpt-4o-mini"
         case .openAI: return "gpt-4o-mini"
-        case .anthropic: return "claude-haiku-5-5"
         case .gemini: return "gemini-2.5-flash"
         case .deepSeek: return "deepseek-chat"
-        case .custom: return ""
+        case .anthropic, .custom: return nil
+        }
+    }
+
+    /// Request fields that keep the default model from thinking first. Short rewrites don't need it.
+    var quickAnswerFields: [String: Any] {
+        switch self {
+        case .openRouter: return ["reasoning": ["effort": "none"]]
+        case .openAI: return ["reasoning_effort": "none"]
+        case .deepSeek: return ["thinking": ["type": "disabled"]]
+        case .anthropic: return ["output_config": ["effort": "low"]]
+        case .gemini, .custom: return [:]
         }
     }
 
@@ -232,6 +261,7 @@ struct AppConfig: Codable {
         eyeEdge = try? c.decode(EyeEdge.self, forKey: .eyeEdge)
         processThresholds = (try? c.decode([String: Int].self, forKey: .processThresholds)) ?? d.processThresholds
         provider = (try? c.decode(ProviderSettings.self, forKey: .provider)) ?? d.provider
+        if provider.model == provider.kind.retiredDefault { provider.model = provider.kind.defaultModel }
         speech = (try? c.decode(SpeechSettings.self, forKey: .speech)) ?? d.speech
     }
 }

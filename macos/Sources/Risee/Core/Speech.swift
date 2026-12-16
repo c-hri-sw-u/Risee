@@ -192,34 +192,70 @@ struct SpeakSymbol: View {
     }
 }
 
-/// Port of detectLanguageByScript from the Electron app.
+/// Which of our languages a text is in. The script settles Japanese, Korean, Thai and so on;
+/// Apple's recognizer tells apart languages that share one, such as English and French.
 enum LanguageDetect {
+    private static let cache: NSCache<NSString, NSString> = {
+        let c = NSCache<NSString, NSString>()
+        c.countLimit = 2000
+        return c
+    }()
+
     static func detect(_ text: String) -> String? {
-        var cjk = 0, ja = 0, ko = 0, cyr = 0, ar = 0, th = 0, he = 0, dev = 0, latin = 0
-        for scalar in text.unicodeScalars {
-            let c = scalar.value
-            switch c {
-            case 0x4E00...0x9FFF: cjk += 1
-            case 0x3040...0x30FF, 0x31F0...0x31FF: ja += 1
-            case 0xAC00...0xD7AF: ko += 1
-            case 0x0400...0x04FF: cyr += 1
-            case 0x0600...0x06FF: ar += 1
-            case 0x0E00...0x0E7F: th += 1
-            case 0x0590...0x05FF: he += 1
-            case 0x0900...0x097F: dev += 1
-            case 0x41...0x5A, 0x61...0x7A: latin += 1
-            default: break
-            }
+        if let hit = cache.object(forKey: text as NSString) { return hit.length == 0 ? nil : hit as String }
+        let result = find(text)
+        cache.setObject((result ?? "") as NSString, forKey: text as NSString)
+        return result
+    }
+
+    private static func find(_ text: String) -> String? {
+        guard let script = byScript(text) else { return nil }
+        if script == "chineseSimplified" {
+            // Traditional characters are the ones that change when converted to simplified.
+            let simplified = text.applyingTransform(StringTransform("Hant-Hans"), reverse: false)
+            return simplified == nil || simplified == text ? script : "chineseTraditional"
         }
-        if ja > 0 { return "japanese" }
-        if ko > 0 { return "korean" }
-        if cjk > 0 { return "chineseSimplified" }
-        if cyr > 0 { return "russian" }
-        if ar > 0 { return "arabic" }
-        if th > 0 { return "thai" }
-        if he > 0 { return "hebrew" }
-        if dev > 0 { return "hindi" }
-        if latin > 0 { return "english" }
-        return nil
+        guard ["english", "russian", "arabic", "hindi"].contains(script) else { return script }
+        let recognizer = NLLanguageRecognizer()
+        recognizer.processString(text)
+        guard let (language, confidence) = recognizer.languageHypotheses(withMaximum: 1).first,
+              let id = ours(language) else { return script }
+        // A word or two is too little to tell languages with the same letters apart.
+        return confidence >= 0.6 && text.count >= 10 ? id : script
+    }
+
+    private static func ours(_ language: NLLanguage) -> String? {
+        Language.all.first { $0.speechCode.split(separator: "-").first.map(String.init) == language.rawValue }?.id
+    }
+
+    /// Port of detectLanguageByScript from the Electron app, plus the scripts only one language here uses.
+    private static func byScript(_ text: String) -> String? {
+        var counts: [String: Int] = [:]
+        for scalar in text.unicodeScalars {
+            let id: String
+            switch scalar.value {
+            case 0x4E00...0x9FFF: id = "chineseSimplified"
+            case 0x3040...0x30FF, 0x31F0...0x31FF: id = "japanese"
+            case 0xAC00...0xD7AF: id = "korean"
+            case 0x0400...0x04FF: id = "russian"
+            case 0x0600...0x06FF: id = "arabic"
+            case 0x0E00...0x0E7F: id = "thai"
+            case 0x0590...0x05FF: id = "hebrew"
+            case 0x0900...0x097F: id = "hindi"
+            case 0x0370...0x03FF: id = "greek"
+            case 0x0980...0x09FF: id = "bengali"
+            case 0x0A00...0x0A7F: id = "punjabi"
+            case 0x0A80...0x0AFF: id = "gujarati"
+            case 0x0B80...0x0BFF: id = "tamil"
+            case 0x0C80...0x0CFF: id = "kannada"
+            case 0x0D00...0x0D7F: id = "malayalam"
+            case 0x41...0x5A, 0x61...0x7A, 0xC0...0x24F, 0x1E00...0x1EFF: id = "english"
+            default: continue
+            }
+            counts[id, default: 0] += 1
+        }
+        let order = ["japanese", "korean", "chineseSimplified", "russian", "arabic", "thai", "hebrew", "hindi",
+                     "greek", "bengali", "punjabi", "gujarati", "tamil", "kannada", "malayalam", "english"]
+        return order.first { counts[$0] != nil }
     }
 }

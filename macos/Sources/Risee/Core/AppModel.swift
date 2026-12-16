@@ -50,6 +50,12 @@ final class AppModel {
         history[i].output = output
     }
 
+    /// The user corrected the language of an entry's input or output.
+    func setHistoryLanguage(id: String, input: Bool, language: String) {
+        guard let i = history.firstIndex(where: { $0.id == id }) else { return }
+        if input { history[i].pickedInputLanguage = language } else { history[i].pickedOutputLanguage = language }
+    }
+
     func trashHistory(id: String) {
         guard let i = history.firstIndex(where: { $0.id == id }) else { return }
         history[i].deletedAt = Date().timeIntervalSince1970 * 1000
