@@ -26,3 +26,7 @@ Risee needs Accessibility permission to copy the text you have selected in other
 ## Electron version
 
 The original Electron app is on the [`electron`](../../tree/electron) branch.
+
+## License
+
+Risee is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). You may use, modify and share it for any noncommercial purpose. Commercial use requires separate permission from the author.
