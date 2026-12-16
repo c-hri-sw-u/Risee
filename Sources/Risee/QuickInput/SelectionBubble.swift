@@ -23,7 +23,11 @@ final class SelectionBubble {
     private(set) var selection: TextSelection?
     private(set) var match: Match = .none
     /// The history entry made from this selection.
-    private(set) var savedId: String?
+    var savedId: String? {
+        guard let entryId, AppModel.shared.history.contains(where: { $0.id == entryId && $0.deletedAt == nil }) else { return nil }
+        return entryId
+    }
+    private var entryId: String?
     private(set) var isSaving = false
 
     @ObservationIgnored weak var owner: QuickInputState?
@@ -33,7 +37,29 @@ final class SelectionBubble {
     }
     @ObservationIgnored var hasKey: () -> Bool = { Keychain.apiKey(for: AppModel.shared.config.provider.kind) != nil }
     @ObservationIgnored private var lookup: Task<[NSRange], Error>?
-    @ObservationIgnored private var cache: [String: [NSRange]] = [:]
+    /// What was highlighted or saved, by the pair of texts it is in.
+    @ObservationIgnored private var links: [String: [Link]] = [:]
+
+    private struct Link {
+        let side: TextSide
+        let range: NSRange
+        let text: String
+        var matches: [NSRange] = []
+        var matchTexts: [String] = []
+        var isHighlighted = false
+        var entryId: String?
+
+        /// The parts of the other text to highlight if this is selected: the matches, or from the other
+        /// side what they belong to. Nil if this link is about something else.
+        func parts(side: TextSide, range: NSRange) -> [NSRange]? {
+            if side == self.side { return range == self.range ? matches : nil }
+            return matches.contains(range) ? [self.range] : nil
+        }
+        func parts(side: TextSide, text: String) -> [NSRange]? {
+            if side == self.side { return text == self.text ? matches : nil }
+            return matchTexts.contains(text) ? [self.range] : nil
+        }
+    }
     /// Whether the matching part can be looked up: there is a result, and a key to ask with.
     private(set) var canMatch = false
 
@@ -48,6 +74,45 @@ final class SelectionBubble {
         guard let new, !new.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         canMatch = owner?.result != nil && hasKey()
         selection = new
+        // The same words again, or the part that matched them: as it was before.
+        let known = known(anywhere: true)
+        if canMatch, let hit = known.first(where: { $0.link.isHighlighted }) { match = .found(hit.parts) }
+        entryId = known.first { hit in AppModel.shared.history.contains { $0.id == hit.link.entryId && $0.deletedAt == nil } }?.link.entryId
+    }
+
+    private var group: String {
+        guard let owner else { return "" }
+        return [owner.result?.processId ?? "", owner.value, owner.output].joined(separator: "\u{1}")
+    }
+
+    /// The selection without spaces at its ends, which make no difference.
+    private var words: (side: TextSide, range: NSRange, text: String)? {
+        guard let selection else { return nil }
+        let text = selection.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let start = (selection.text as NSString).rangeOfCharacter(from: .whitespacesAndNewlines.inverted).location
+        guard start != NSNotFound else { return nil }
+        return (selection.side, NSRange(location: selection.range.location + start, length: (text as NSString).length), text)
+    }
+
+    /// The links the selection is part of: first those in the same place, then the same words elsewhere.
+    private func known(anywhere: Bool) -> [(link: Link, index: Int, parts: [NSRange])] {
+        guard let words else { return [] }
+        let all = Array((links[group] ?? []).enumerated()).reversed()   // the latest first
+        let here = all.compactMap { i, link in link.parts(side: words.side, range: words.range).map { (link: link, index: i, parts: $0) } }
+        guard anywhere else { return here }
+        return here + all.compactMap { i, link in
+            here.contains { $0.index == i } ? nil : link.parts(side: words.side, text: words.text).map { (link: link, index: i, parts: $0) }
+        }
+    }
+
+    private func updateLink(_ change: (inout Link) -> Void) {
+        guard let words else { return }
+        if links.count > 50 { links.removeAll() }
+        var all = links[group] ?? []
+        let i = all.firstIndex { $0.side == words.side && $0.range == words.range } ?? all.count
+        if i == all.count { all.append(Link(side: words.side, range: words.range, text: words.text)) }
+        change(&all[i])
+        links[group] = all
     }
 
     func clear() {
@@ -56,7 +121,7 @@ final class SelectionBubble {
         if Speech.shared.playingId == Self.speechId { Speech.shared.stop() }
         if selection != nil { selection = nil }
         if match != .none { match = .none }
-        if savedId != nil { savedId = nil }
+        if entryId != nil { entryId = nil }
         if isSaving { isSaving = false }
     }
 
@@ -74,7 +139,9 @@ final class SelectionBubble {
     func toggleMatch() {
         switch match {
         case .loading: return
-        case .found: match = .none
+        case .found:
+            match = .none
+            for hit in known(anywhere: true) { links[group]?[hit.index].isHighlighted = false }
         case .none, .missing, .failed: Task { await findMatch() }
         }
     }
@@ -85,8 +152,12 @@ final class SelectionBubble {
         guard canMatch, let owner, let selection else { return [] }
         if case .found(let ranges) = match { return ranges }
         let input = owner.value, output = owner.output
-        let key = [input, output, "\(selection.side)", "\(selection.range)"].joined(separator: "\u{1}")
-        if let hit = cache[key] { match = .found(hit); completeSaved(); return hit }
+        if let hit = known(anywhere: false).first(where: { !$0.parts.isEmpty }) {
+            links[group]?[hit.index].isHighlighted = true
+            match = .found(hit.parts)
+            completeSaved()
+            return hit.parts
+        }
 
         let task: Task<[NSRange], Error>
         if let lookup { task = lookup } else {
@@ -110,8 +181,12 @@ final class SelectionBubble {
         lookup = nil
         switch result {
         case .success(let ranges) where !ranges.isEmpty:
-            if cache.count > 100 { cache.removeAll() }
-            cache[key] = ranges
+            let other = owner.text(of: selection.side.other) as NSString
+            updateLink {
+                $0.matches = ranges
+                $0.matchTexts = ranges.map { other.substring(with: $0) }
+                $0.isHighlighted = true
+            }
             match = .found(ranges)
             completeSaved()
             return ranges
@@ -136,7 +211,7 @@ final class SelectionBubble {
     func toggleSaved() async {
         if let savedId {
             AppModel.shared.deleteHistoryForever(id: savedId)
-            self.savedId = nil
+            entryId = nil
             return
         }
         guard let start = selection, let owner, !isSaving else { return }
@@ -149,10 +224,12 @@ final class SelectionBubble {
         let pair = pair(start, owner)
         let processId = owner.result?.processId ?? owner.model.action(id: owner.selectedProcessId)?.id
             ?? owner.model.actions.first?.id ?? ""
-        savedId = AppModel.shared.addHistory(
+        let id = AppModel.shared.addHistory(
             processId: processId, input: pair.input, output: pair.output,
             inputLanguage: owner.language(of: pair.input, on: .input),
             outputLanguage: owner.language(of: pair.output, on: .output))
+        entryId = id
+        updateLink { $0.entryId = id }
     }
 
     private func pair(_ selection: TextSelection, _ owner: QuickInputState) -> (input: String, output: String) {

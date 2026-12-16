@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Select a word or phrase in the quick panel** and a small bubble appears. It highlights the matching part in the other box, reads the selection aloud and adds it to History. It stays open, so you can do all three in a row. The highlight works for every action, not only translations, and needs an API key.
+- **Select a word or phrase in the quick panel** and a small bubble appears. It highlights the matching part in the other box, reads the selection aloud and adds it to History. It stays open, so you can do all three in a row. Select the same words again, or the part that matched them, and they are still highlighted and saved. The highlight works for every action, not only translations, and needs an API key.
 - History entries can be edited: click the pencil. A selection saved without a highlight leaves the other half empty, for you to fill in later.
 
 ## 1.0.2
