@@ -4,6 +4,32 @@ import AppKit
 final class KeyTextView: NSTextView {
     var onKey: ((NSEvent) -> Bool)?
     var onBlur: (() -> Void)?
+    /// Called when an input method starts or stops composing. That text is on screen but is not
+    /// reported as a text change until it is committed.
+    var onComposing: ((Bool) -> Void)?
+    private var wasComposing = false
+
+    private func reportComposing() {
+        let composing = hasMarkedText()
+        guard composing != wasComposing else { return }
+        wasComposing = composing
+        onComposing?(composing)
+    }
+
+    override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+        reportComposing()
+    }
+
+    override func unmarkText() {
+        super.unmarkText()
+        reportComposing()
+    }
+
+    override func insertText(_ string: Any, replacementRange: NSRange) {
+        super.insertText(string, replacementRange: replacementRange)
+        reportComposing()
+    }
 
     override func keyDown(with event: NSEvent) {
         // While an input method is composing (e.g. Pinyin), Return, Esc and arrows belong to it.
@@ -28,6 +54,7 @@ struct GrowingTextView: NSViewRepresentable {
     var selectAllOnFocus: Bool = false
     var onKey: ((NSEvent) -> Bool)? = nil
     var onBlur: (() -> Void)? = nil
+    var onComposing: ((Bool) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -67,6 +94,7 @@ struct GrowingTextView: NSViewRepresentable {
         guard let tv = context.coordinator.textView else { return }
         tv.onKey = onKey
         tv.onBlur = onBlur
+        tv.onComposing = onComposing
         tv.textColor = textColor
         tv.insertionPointColor = textColor
         if tv.string != text, !tv.hasMarkedText() {

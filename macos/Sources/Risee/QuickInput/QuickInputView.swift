@@ -231,6 +231,7 @@ private struct TextBox: View {
     let onSpeak: () -> Void
     let onCopy: () -> Void
     let onBlur: (() -> Void)?
+    @State private var composing = false
 
     var body: some View {
         let tall = BoxMetrics.isTall(height)
@@ -243,12 +244,12 @@ private struct TextBox: View {
 
             GrowingTextView(text: $text, height: $height, textColor: NSColor(palette.inputText),
                             focusToken: focusToken, selectAllOnFocus: selectAllOnFocus,
-                            onKey: onKey, onBlur: onBlur)
+                            onKey: onKey, onBlur: onBlur, onComposing: { composing = $0 })
                 .padding(.leading, BoxMetrics.leadingPadding)
                 .padding(.trailing, BoxMetrics.trailingPadding(tall: tall))
                 .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
 
-            if let placeholder {
+            if let placeholder, !composing {
                 Text(placeholder)
                     .font(.system(size: 14))
                     .foregroundStyle(palette.placeholder)
