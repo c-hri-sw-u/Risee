@@ -116,7 +116,7 @@ struct LanguagesPane: View {
                     ForEach(Language.all) { Text($0.label).tag($0.id) }
                 }
             } footer: {
-                Text("Text in your language is blurred in the eye panel until you hover over it.")
+                Text("Text in your language is blurred in the eye panel until you hover over it. Click the eyes in the panel to turn this on or off.")
                     .foregroundStyle(.secondary)
             }
 

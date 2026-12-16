@@ -39,8 +39,8 @@ struct EyeView: View {
 
     @State private var panelHovered = false
     @State private var interactiveHovers = Set<String>()
-    @State private var eyeDragging = false
-    @State private var eyePressed = false
+    @State private var dragging = false
+    @State private var handleHover = false
 
     private var p: EyePalette { scheme == .dark ? .dark : .light }
 
@@ -75,7 +75,7 @@ struct EyeView: View {
     var body: some View {
         Group {
             if state.showsEyeOnly {
-                EyeIcon(closed: false)
+                EyeIcon(closed: model.config.eyeBlursNative)
                     .frame(width: 24, height: 24)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .trackingHover { if $0 { state.onExpand() } }
@@ -87,6 +87,7 @@ struct EyeView: View {
             // The hovered views are gone, so their "mouse left" events never come.
             panelHovered = false
             interactiveHovers = []
+            handleHover = false
         }
     }
 
@@ -119,7 +120,7 @@ struct EyeView: View {
             Color.clear.onAppear { state.onHeight(geo.size.height) }
                 .onChange(of: geo.size.height) { _, h in state.onHeight(h) }
         })
-        .opacity(state.edge == nil && panelHovered && interactiveHovers.isEmpty && !eyeDragging ? 0 : 1)
+        .opacity(state.edge == nil && panelHovered && interactiveHovers.isEmpty && !dragging ? 0 : 1)
         .animation(.easeInOut(duration: 0.6), value: panelHovered && interactiveHovers.isEmpty)
         .trackingHover { panelHovered = $0 }
     }
@@ -133,27 +134,24 @@ struct EyeView: View {
     @ViewBuilder
     private func toolbar(collapsed: Bool) -> some View {
         HStack(spacing: 4) {
-            eyeButton(collapsed: collapsed)
-            if collapsed {
-                (Text(Image(systemName: "hand.point.left.fill")) + Text(" Click to Unfold Toolbar"))
-                    .font(.system(size: 10, weight: .medium))
-                    .lineLimit(1).minimumScaleFactor(0.8)
-                    .padding(.horizontal, 6).padding(.vertical, 4)
-                    .foregroundStyle(scheme == .dark ? Color.black : Color.white)
-                    .background(Capsule().fill(scheme == .dark ? Color.white.opacity(0.2) : Color.black.opacity(0.2)))
-                    .transition(.scale.combined(with: .opacity))
-            } else {
+            eyeButton
+            if !collapsed {
                 pill {
                     PillButton(symbol: "chevron.left", help: "Previous action", hover: p.hover) { cycleProcess(-1) }
                     HStack(spacing: 3) {
-                        Text(model.action(id: currentProcessId)?.icon ?? "")
+                        Text(model.action(id: currentProcessId)?.icon ?? "").fixedSize()
                         Text(processName).lineLimit(1).truncationMode(.tail)
                     }
                     .frame(maxWidth: 100)
+                    .help(processName)
                     PillButton(symbol: "chevron.right", help: "Next action", hover: p.hover) { cycleProcess(1) }
                 }
             }
             Spacer(minLength: 0)
+            if collapsed {
+                moveHandle
+                collapseButton(collapsed: true)
+            }
         }
         .modifier(interactive("row1"))
 
@@ -182,10 +180,12 @@ struct EyeView: View {
             }
             .modifier(interactive("row2"))
 
-            HStack {
-                pill { PillButton(symbol: "clock", title: "History", hover: p.hover) { state.onOpenHistory() } }
-                Spacer()
-                pill { PillButton(symbol: "gearshape", title: "Settings", hover: p.hover) { state.onOpenSettings() } }
+            HStack(spacing: 4) {
+                pill { PillButton(symbol: "clock", help: "History", large: true, hover: p.hover) { state.onOpenHistory() } }
+                pill { PillButton(symbol: "gear", help: "Settings", large: true, hover: p.hover) { state.onOpenSettings() } }
+                Spacer(minLength: 0)
+                moveHandle
+                collapseButton(collapsed: false)
             }
             .modifier(interactive("row3"))
         }
@@ -212,30 +212,58 @@ struct EyeView: View {
             .shadow(color: .black.opacity(0.05), radius: 1, y: 1)
     }
 
-    private func eyeButton(collapsed: Bool) -> some View {
-        EyeIcon(closed: collapsed)
-            .frame(width: 20, height: 20)
-            .padding(.trailing, 4)
-            .scaleEffect(eyePressed ? 0.95 : 1)
-            .contentShape(Rectangle())
-            .onHover { inside in (inside ? NSCursor.openHand : NSCursor.arrow).set() }
-            .gesture(
-                DragGesture(minimumDistance: 0, coordinateSpace: .global)
-                    .onChanged { _ in
-                        if !eyePressed { eyePressed = true; dragger.begin() }
-                        dragger.move()
-                        if dragger.hasMoved && !eyeDragging { eyeDragging = true; NSCursor.closedHand.set() }
-                    }
-                    .onEnded { _ in
-                        let moved = dragger.hasMoved
-                        dragger.end()
-                        eyePressed = false
-                        eyeDragging = false
-                        if !moved {
-                            withAnimation(.easeOut(duration: 0.3)) { model.config.eyeToolbarCollapsed.toggle() }
-                        }
-                    }
-            )
+    private func collapseButton(collapsed: Bool) -> some View {
+        pill {
+            PillButton(symbol: collapsed ? "chevron.down" : "chevron.up",
+                       help: collapsed ? "Show the toolbar" : "Hide the toolbar", large: true, hover: p.hover) {
+                withAnimation(.easeOut(duration: 0.3)) { model.config.eyeToolbarCollapsed = !collapsed }
+            }
+        }
+    }
+
+    /// Closed eyes: text in the user's own language is blurred. Open eyes: everything is readable.
+    private var eyeButton: some View {
+        let blurs = model.config.eyeBlursNative
+        let label = blurs ? "Show text in my language" : "Blur text in my language"
+        return Button { model.config.eyeBlursNative.toggle() } label: {
+            EyeIcon(closed: blurs)
+                .frame(width: 20, height: 20)
+                .padding(.trailing, 4)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(label)
+        .accessibilityLabel(label)
+        .onHover { inside in (inside ? NSCursor.pointingHand : NSCursor.arrow).set() }
+    }
+
+    /// The only place the panel can be dragged from.
+    private var moveHandle: some View {
+        pill {
+            Image(systemName: "hand.raised")
+                .font(.system(size: 11, weight: .medium))
+                .frame(width: 24, height: 19)
+                .background(Capsule().fill(handleHover || dragging ? p.hover : .clear))
+        }
+        .contentShape(Capsule())
+        .help("Drag to move")
+        .accessibilityLabel("Move the panel")
+        .onHover { inside in
+            handleHover = inside
+            if !dragging { (inside ? NSCursor.openHand : NSCursor.arrow).set() }
+        }
+        .gesture(
+            DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                .onChanged { _ in
+                    if !dragging { dragging = true; dragger.begin(); NSCursor.closedHand.set() }
+                    dragger.move()
+                }
+                .onEnded { _ in
+                    dragger.end()
+                    dragging = false
+                    (handleHover ? NSCursor.openHand : NSCursor.arrow).set()
+                }
+        )
     }
 
     // MARK: Entries
@@ -244,10 +272,11 @@ struct EyeView: View {
         let inLang = item.inputLanguage ?? LanguageDetect.detect(item.input)
         let outLang = item.outputLanguage ?? LanguageDetect.detect(item.output)
         let native = model.config.nativeLanguage
+        let blurs = model.config.eyeBlursNative
         let left = state.isLeftSide
         return VStack(alignment: left ? .leading : .trailing, spacing: 0) {
             row(left: left) {
-                EntryCard(text: item.input, index: index + 1, blurred: inLang == native, palette: p,
+                EntryCard(text: item.input, index: index + 1, blurred: blurs && inLang == native, palette: p,
                           hovers: $interactiveHovers, zone: "in-\(item.id)")
                 ActionIcon(symbol: "speaker.wave.2", speechId: "in-\(item.id)", bg: p.actionBg, fg: p.actionText, hover: p.hover) {
                     Speech.shared.toggle(item.input, languageId: inLang, id: "in-\(item.id)")
@@ -260,7 +289,7 @@ struct EyeView: View {
                 .modifier(interactive("trash-\(item.id)"))
             }
             row(left: left) {
-                EntryCard(text: item.output, index: index + 1, blurred: outLang == native, palette: p,
+                EntryCard(text: item.output, index: index + 1, blurred: blurs && outLang == native, palette: p,
                           hovers: $interactiveHovers, zone: "out-\(item.id)")
                 ActionIcon(symbol: "speaker.wave.2", speechId: "out-\(item.id)", bg: p.actionBg, fg: p.actionText, hover: p.hover) {
                     Speech.shared.toggle(item.output, languageId: outLang, id: "out-\(item.id)")
@@ -323,6 +352,7 @@ private struct PillButton: View {
     let symbol: String
     var title: String? = nil
     var help: String = ""
+    var large = false            // an icon that is a button by itself, not part of a stepper
     let hover: Color
     var disabled = false
     let action: () -> Void
@@ -333,6 +363,8 @@ private struct PillButton: View {
             Group {
                 if let title {
                     PillLabel(symbol: symbol, text: title)
+                } else if large {
+                    Image(systemName: symbol).font(.system(size: 11, weight: .medium)).frame(width: 14, height: 15)
                 } else {
                     Image(systemName: symbol).font(.system(size: 9, weight: .bold)).frame(width: 8, height: 15)
                 }
@@ -343,7 +375,7 @@ private struct PillButton: View {
         }
         .buttonStyle(.plain)
         .disabled(disabled)
-        .opacity(disabled ? 0.2 : 1)
+        .opacity(disabled ? 0.45 : 1)
         .help(help)
         .accessibilityLabel(title ?? help)
         .onHover { isHover = $0 }

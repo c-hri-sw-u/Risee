@@ -186,6 +186,7 @@ struct AppConfig: Codable {
     var eyeVisible: Bool = true
     var eyeEntryLimit: Int = 5
     var eyeToolbarCollapsed: Bool = false
+    var eyeBlursNative: Bool = true  // blur text in the user's own language until hovered
     var eyeSelectedProcessId: String?
     var eyeTopLeft: CGPoint?         // screen coordinates; the top edge stays put when the height changes
     var eyeEdge: EyeEdge?            // collapsed against this side of the screen
@@ -206,6 +207,7 @@ struct AppConfig: Codable {
         eyeVisible = (try? c.decode(Bool.self, forKey: .eyeVisible)) ?? d.eyeVisible
         eyeEntryLimit = (try? c.decode(Int.self, forKey: .eyeEntryLimit)) ?? d.eyeEntryLimit
         eyeToolbarCollapsed = (try? c.decode(Bool.self, forKey: .eyeToolbarCollapsed)) ?? d.eyeToolbarCollapsed
+        eyeBlursNative = (try? c.decode(Bool.self, forKey: .eyeBlursNative)) ?? d.eyeBlursNative
         eyeSelectedProcessId = try? c.decode(String.self, forKey: .eyeSelectedProcessId)
         eyeTopLeft = try? c.decode(CGPoint.self, forKey: .eyeTopLeft)
         eyeEdge = try? c.decode(EyeEdge.self, forKey: .eyeEdge)

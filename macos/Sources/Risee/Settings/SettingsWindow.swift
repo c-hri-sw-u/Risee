@@ -18,7 +18,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
         var symbol: String {
             switch self {
-            case .general: return "gearshape"
+            case .general: return "gear"   // the one macOS puts on "Settings…" in menus
             case .actions: return "wand.and.stars"
             case .languages: return "globe"
             case .apiKeys: return "key"

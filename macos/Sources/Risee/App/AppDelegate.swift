@@ -123,11 +123,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(NSMenuItem(title: "Quit Risee", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
 
         for item in menu.items where item.action != #selector(NSApplication.terminate(_:)) { item.target = self }
+        // macOS 26 and later put an icon on Settings and Quit by themselves. Give every item one.
+        let symbols: [Selector: String] = [
+            #selector(openQuickPanel): "character.cursor.ibeam", #selector(openHistory): "clock",
+            #selector(openSettings): "gear", #selector(NSApplication.terminate(_:)): "power"]
+        for item in menu.items where item.image == nil {
+            if let action = item.action, let symbol = symbols[action] { item.image = Self.symbol(symbol) }
+        }
         statusItem.menu = menu
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         eyeMenuItem.title = eye.isVisible ? "Hide Eye Panel" : "Show Eye Panel"
+        eyeMenuItem.image = Self.symbol(eye.isVisible ? "eye.slash" : "eye")
+    }
+
+    private static func symbol(_ name: String) -> NSImage? {
+        NSImage(systemSymbolName: name, accessibilityDescription: nil)
     }
 
     @objc private func openQuickPanel() { quickInput.showAtCursor(autoCopy: false) }
