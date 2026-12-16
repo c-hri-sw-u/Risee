@@ -87,7 +87,7 @@ struct GeneralPane: View {
         .task(id: watching) {
             while watching, !Task.isCancelled {
                 trusted = SelectionGrabber.isTrusted
-                automaticUpdates = Updates.shared.automatic   // the menu can change it too
+                automaticUpdates = Updates.shared.automatic
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
             }
         }

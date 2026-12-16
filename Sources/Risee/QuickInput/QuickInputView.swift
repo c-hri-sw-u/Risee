@@ -105,13 +105,31 @@ struct QuickInputView: View {
 
             if !state.output.isEmpty {
                 outputBox(p)
-                    .offset(x: QI.frameOrigin.x, y: QI.frameOrigin.y + state.inputHeight + QI.outputGap)
+                    .offset(x: QI.frameOrigin.x, y: outputTop)
             }
+
+            if let selection = state.bubble.selection { selectionBubble(selection, p) }
         }
         .frame(width: QI.windowWidth, height: state.windowHeight, alignment: .topLeading)
         .animation(.easeOut(duration: 0.22), value: animationKey(layout))
         .animation(.easeInOut(duration: 0.3), value: showLanguages)
         .onChange(of: animationKey(layout)) { _, _ in state.ensureLanguageSelection() }
+    }
+
+    private var outputTop: CGFloat { QI.frameOrigin.y + state.inputHeight + QI.outputGap }
+
+    private func selectionBubble(_ selection: TextSelection, _ p: QIPalette) -> some View {
+        let top = selection.side == .input ? QI.frameOrigin.y : outputTop
+        let x = QI.frameOrigin.x + BoxMetrics.leadingPadding
+        let first = selection.first.offsetBy(dx: x, dy: top), last = selection.last.offsetBy(dx: x, dy: top)
+        let width = SelectionBubbleView.width(state.bubble)
+        let place = SelectionBubbleView.place(first: first, last: last, width: width,
+                                              keepBelow: selection.side == .output ? outputTop - QI.outputGap : nil,
+                                              panelHeight: state.windowHeight)
+        let reach = width / 2 - 16   // the pointer stays off the rounded ends
+        let pointer = min(max((place.above ? first : last).midX - place.origin.x - width / 2, -reach), reach)
+        return SelectionBubbleView(bubble: state.bubble, palette: p, pointsDown: place.above, pointerOffset: pointer)
+            .offset(x: place.origin.x, y: place.origin.y)
     }
 
     /// Whether a capsule has a neighbour on the same board, on the given side.
@@ -219,17 +237,21 @@ struct QuickInputView: View {
                 onKey: handleKey,
                 onSpeak: { state.speakInput() },
                 onCopy: { state.copy(state.value, input: true) },
-                onBlur: nil)
+                onBlur: nil, side: .input, bubble: state.bubble)
     }
 
     private func outputBox(_ p: QIPalette) -> some View {
         TextBox(text: $state.output, height: $state.outputHeight, palette: p,
                 placeholder: nil, focusToken: 0, selectAllOnFocus: false,
                 copied: state.outputCopied, speechId: "quick-output",
-                onKey: nil,
+                onKey: { event in
+                    guard event.keyCode == 53, state.bubble.selection != nil else { return false }
+                    state.handle(.escape)
+                    return true
+                },
                 onSpeak: { state.speakOutput() },
                 onCopy: { state.copy(state.output, input: false) },
-                onBlur: { state.commitOutputEdit() })
+                onBlur: { state.commitOutputEdit() }, side: .output, bubble: state.bubble)
     }
 
     private func handleKey(_ event: NSEvent) -> Bool {
@@ -262,6 +284,8 @@ private struct TextBox: View {
     let onSpeak: () -> Void
     let onCopy: () -> Void
     let onBlur: (() -> Void)?
+    let side: TextSide
+    let bubble: SelectionBubble
     @State private var hidden = HiddenText()
 
     var body: some View {
@@ -276,7 +300,10 @@ private struct TextBox: View {
             GrowingTextView(text: $text, height: $height, hidden: $hidden, textColor: NSColor(palette.inputText),
                             focusToken: focusToken, selectAllOnFocus: selectAllOnFocus,
                             placeholder: placeholder ?? "", placeholderColor: NSColor(palette.placeholder),
-                            onKey: onKey, onBlur: onBlur)
+                            onKey: onKey, onBlur: onBlur,
+                            side: side, highlights: bubble.highlights(in: side), dropsSelection: bubble.isStale(side),
+                            onSelect: { bubble.select($0) },
+                            onScrollSelection: { if bubble.selection != nil { bubble.select($0) } })
                 .mask(ScrollFade(hidden: hidden))
                 .padding(.leading, BoxMetrics.leadingPadding)
                 .padding(.trailing, BoxMetrics.trailingPadding(tall: tall))

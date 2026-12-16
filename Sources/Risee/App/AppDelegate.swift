@@ -31,7 +31,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private var eyeMenuItem: NSMenuItem!
     private var updateMenuItem: NSMenuItem!
-    private var automaticUpdatesMenuItem: NSMenuItem!
     /// Whether an update window would get in the way right now.
     private let inUse = CurrentValueSubject<Bool, Never>(false)
 
@@ -130,8 +129,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         updateMenuItem = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
         menu.addItem(updateMenuItem)
-        automaticUpdatesMenuItem = NSMenuItem(title: "Check Automatically", action: #selector(toggleAutomaticUpdates), keyEquivalent: "")
-        menu.addItem(automaticUpdatesMenuItem)
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit Risee", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
 
@@ -153,9 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         eyeMenuItem.image = Self.symbol(eye.isVisible ? "eye.slash" : "eye")
         let updates = Updates.shared
         updateMenuItem.title = updates.waiting.map { "Update to Risee \($0)…" } ?? "Check for Updates…"
-        automaticUpdatesMenuItem.state = updates.automatic ? .on : .off
         updateMenuItem.isHidden = !updates.available
-        automaticUpdatesMenuItem.isHidden = !updates.available
     }
 
     /// macOS 27 hides most menu images unless the item asks for them (NSMenuItem.preferredImageVisibility,
@@ -175,7 +170,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func openSettings() { settings.show(pane: nil) }
 
     @objc private func checkForUpdates() { Updates.shared.check() }
-    @objc private func toggleAutomaticUpdates() { Updates.shared.automatic.toggle() }
 
     private func observeUse() {
         let on = withObservationTracking {

@@ -15,6 +15,10 @@ struct HistoryRow: View {
                 Text("\(action?.icon ?? "") \(action?.name ?? entry.processId)").foregroundStyle(.secondary)
                 Text(Date(timeIntervalSince1970: entry.createdAt / 1000), format: .relative(presentation: .named))
                     .foregroundStyle(.tertiary)
+                if entry.savedFromSelection == true {
+                    Image(systemName: "bookmark.fill").foregroundStyle(Color.accentColor)
+                        .help("Saved from selection").accessibilityLabel("Saved from selection")
+                }
                 Spacer()
                 if inTrash {
                     RowButton(symbol: "arrow.uturn.backward", help: "Restore") { model.restoreHistory(id: entry.id) }
@@ -27,11 +31,12 @@ struct HistoryRow: View {
                 }
             }
             .font(.caption)
-            HistoryBox(text: entry.input, language: entry.inputLanguageId, speechId: "history-in-\(entry.id)") {
-                model.setHistoryLanguage(id: entry.id, input: true, language: $0)
-            }
-            HistoryBox(text: entry.output, language: entry.outputLanguageId, speechId: "history-out-\(entry.id)") {
-                model.setHistoryLanguage(id: entry.id, input: false, language: $0)
+            ForEach([true, false], id: \.self) { input in
+                HistoryBox(text: input ? entry.input : entry.output,
+                           language: input ? entry.inputLanguageId : entry.outputLanguageId,
+                           speechId: "history-\(input ? "in" : "out")-\(entry.id)", canEdit: !inTrash,
+                           onEdit: { model.editHistory(id: entry.id, input: input, text: $0) },
+                           onPickLanguage: { model.setHistoryLanguage(id: entry.id, input: input, language: $0) })
             }
         }
         .padding(.vertical, 6)
@@ -42,15 +47,27 @@ private struct HistoryBox: View {
     let text: String
     let language: String?
     let speechId: String
+    let canEdit: Bool
+    let onEdit: (String) -> Void
     let onPickLanguage: (String) -> Void
     @State private var picking = false
     @State private var copied = false
+    @State private var editing = false
 
     private static let languages = Language.all.map { SearchItem(id: $0.id, title: $0.label, detail: $0.englishName) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+            if editing {
+                EntryEditor(text: text, onSave: { onEdit($0); editing = false }, onCancel: { editing = false })
+            } else if text.isEmpty {
+                Text(canEdit ? "Add text…" : "Empty").foregroundStyle(.tertiary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture { if canEdit { editing = true } }
+            } else {
+                Text(text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+            }
             HStack(spacing: 2) {
                 Button { picking = true } label: {
                     HStack(spacing: 3) {
@@ -63,6 +80,7 @@ private struct HistoryBox: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .opacity(text.isEmpty ? 0 : 1).disabled(text.isEmpty)
                 .help("Wrong language? Click to change it.")
                 .popover(isPresented: $picking, arrowEdge: .bottom) {
                     SearchList(prompt: "Search languages", items: Self.languages, selected: language) { id in
@@ -71,20 +89,27 @@ private struct HistoryBox: View {
                     }
                 }
                 Spacer()
+                if editing {
+                    Text("Return to save, Esc to cancel").font(.caption).foregroundStyle(.tertiary)
+                } else if canEdit {
+                    RowButton(symbol: "pencil", help: "Edit") { editing = true }
+                }
                 RowButton(symbol: "speaker.wave.2", speechId: speechId, help: "Read aloud") {
                     Speech.shared.toggle(text, languageId: language, id: speechId)
                 }
+                .disabled(text.isEmpty).opacity(text.isEmpty ? 0.35 : 1)
                 RowButton(symbol: copied ? "checkmark" : "doc.on.doc", help: "Copy") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(text, forType: .string)
                     copied = true
                     Task { try? await Task.sleep(nanoseconds: 1_000_000_000); copied = false }
                 }
+                .disabled(text.isEmpty).opacity(text.isEmpty ? 0.35 : 1)
             }
         }
         .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 6)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.035)))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(nsColor: .separatorColor)))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(editing ? Color.accentColor : Color(nsColor: .separatorColor)))
     }
 }
 

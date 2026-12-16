@@ -4,6 +4,10 @@ import AppKit
 final class KeyTextView: NSTextView {
     var onKey: ((NSEvent) -> Bool)?
     var onBlur: (() -> Void)?
+    /// The selection changed and the mouse was let go. True if the user did it.
+    var onSelect: ((Bool) -> Void)?
+    /// Set while the app itself changes the selection.
+    var selectsByItself = false
     var placeholder = "" { didSet { if placeholder != oldValue { needsDisplay = true } } }
     var placeholderColor = NSColor.placeholderTextColor
 
@@ -32,6 +36,29 @@ final class KeyTextView: NSTextView {
     override func didChangeText() {
         super.didChangeText()
         needsDisplay = true
+    }
+
+    override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
+        super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
+        if !stillSelecting { onSelect?(!selectsByItself) }
+    }
+
+    /// The first and the last selected line, as far as they are in view, from the top left of the view's box.
+    func selectedLines() -> (first: CGRect, last: CGRect)? {
+        guard let manager = layoutManager, let container = textContainer, let clip = enclosingScrollView?.contentView,
+              selectedRange().length > 0 else { return nil }
+        let glyphs = manager.glyphRange(forCharacterRange: selectedRange(), actualCharacterRange: nil)
+        guard glyphs.length > 0 else { return nil }
+        func line(_ glyph: Int) -> CGRect {
+            var range = NSRange()
+            let whole = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: &range)
+            let part = manager.boundingRect(forGlyphRange: NSIntersectionRange(range, glyphs), in: container)
+            var r = CGRect(x: part.minX, y: whole.minY, width: part.width, height: whole.height)
+                .offsetBy(dx: textContainerOrigin.x - clip.bounds.minX, dy: textContainerOrigin.y - clip.bounds.minY)
+            r.origin.y = min(max(r.minY, 0), max(clip.bounds.height - r.height, 0))
+            return r
+        }
+        return (line(glyphs.location), line(NSMaxRange(glyphs) - 1))
     }
 
     override func keyDown(with event: NSEvent) {
@@ -84,6 +111,13 @@ struct GrowingTextView: NSViewRepresentable {
     var placeholderColor = NSColor.placeholderTextColor
     var onKey: ((NSEvent) -> Bool)? = nil
     var onBlur: (() -> Void)? = nil
+    var side: TextSide = .input
+    var highlights: [NSRange] = []
+    /// The bubble is about a selection in the other box, so this one's is given up.
+    var dropsSelection = false
+    var onSelect: ((TextSelection?) -> Void)? = nil
+    /// The selection is the same but somewhere else on screen.
+    var onScrollSelection: ((TextSelection) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -121,6 +155,7 @@ struct GrowingTextView: NSViewRepresentable {
         tv.string = text
         tv.setFrameOrigin(.zero)
         context.coordinator.textView = tv
+        tv.onSelect = { [weak coordinator = context.coordinator] byUser in coordinator?.selected(byUser: byUser) }
         scroll.contentView.postsBoundsChangedNotifications = true
         scroll.contentView.postsFrameChangedNotifications = true
         tv.postsFrameChangedNotifications = true
@@ -148,13 +183,26 @@ struct GrowingTextView: NSViewRepresentable {
             context.coordinator.staysAtTop = true
             context.coordinator.resized()
             tv.needsDisplay = true
+            context.coordinator.shownHighlights = []
         }
         context.coordinator.measure()
+        context.coordinator.showHighlights()
+        if dropsSelection, tv.selectedRange().length > 0, tv.window?.firstResponder !== tv {
+            let end = NSMaxRange(tv.selectedRange())
+            let report = tv.onSelect
+            tv.onSelect = nil
+            tv.setSelectedRange(NSRange(location: end, length: 0))
+            tv.onSelect = report
+        }
         if context.coordinator.lastFocusToken != focusToken {
             context.coordinator.lastFocusToken = focusToken
             DispatchQueue.main.async {
                 tv.window?.makeFirstResponder(tv)
-                if selectAllOnFocus { tv.selectAll(nil) }
+                if selectAllOnFocus {
+                    tv.selectsByItself = true
+                    tv.selectAll(nil)
+                    tv.selectsByItself = false
+                }
             }
         }
     }
@@ -167,7 +215,41 @@ struct GrowingTextView: NSViewRepresentable {
         /// is put back until the user types or scrolls.
         var staysAtTop = true
 
+        var shownHighlights: [NSRange] = []
+
         init(_ parent: GrowingTextView) { self.parent = parent }
+
+        // MARK: Selection
+
+        /// Selecting everything when the panel opens is not a selection the user made.
+        func selected(byUser: Bool) {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.parent.onSelect?(byUser ? self.selection() : nil)
+                self.hasBubble = byUser && self.textView?.selectedRange().length ?? 0 > 0
+            }
+        }
+        private var hasBubble = false
+
+        private func selection() -> TextSelection? {
+            guard let tv = textView, !tv.hasMarkedText(), let lines = tv.selectedLines() else { return nil }
+            let range = tv.selectedRange()
+            return TextSelection(side: parent.side, range: range, text: (tv.string as NSString).substring(with: range),
+                                 first: lines.first, last: lines.last)
+        }
+
+        func showHighlights() {
+            guard let tv = textView, let manager = tv.layoutManager, shownHighlights != parent.highlights else { return }
+            shownHighlights = parent.highlights
+            let all = NSRange(location: 0, length: (tv.string as NSString).length)
+            manager.removeTemporaryAttribute(.backgroundColor, forCharacterRange: all)
+            let ranges = shownHighlights.filter { NSMaxRange($0) <= all.length }
+            for r in ranges { manager.addTemporaryAttribute(.backgroundColor, value: TextTint.background, forCharacterRange: r) }
+            if let first = ranges.first, tv.selectedRange() != first {
+                staysAtTop = false
+                DispatchQueue.main.async { tv.scrollRangeToVisible(first) }
+            }
+        }
 
         func textDidChange(_ notification: Notification) {
             guard let tv = textView else { return }
@@ -198,6 +280,9 @@ struct GrowingTextView: NSViewRepresentable {
                 }
                 let now = HiddenText(above: amount(clip.bounds.minY), below: amount(tv.frame.height - clip.bounds.maxY))
                 if now != self.parent.hidden { self.parent.hidden = now }
+                if self.hasBubble, !self.parent.dropsSelection, let selection = self.selection() {
+                    self.parent.onScrollSelection?(selection)
+                }
             }
         }
 

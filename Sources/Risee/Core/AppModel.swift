@@ -42,11 +42,12 @@ final class AppModel {
 
     @discardableResult
     func addHistory(processId: String, input: String, output: String,
-                    inputLanguage: String?, outputLanguage: String?) -> String {
+                    inputLanguage: String?, outputLanguage: String?, fromSelection: Bool = false) -> String {
         let entry = HistoryEntry(id: UUID().uuidString.lowercased(), processId: processId,
                                  input: input, output: output,
                                  inputLanguage: inputLanguage, outputLanguage: outputLanguage,
-                                 createdAt: Date().timeIntervalSince1970 * 1000)
+                                 createdAt: Date().timeIntervalSince1970 * 1000,
+                                 savedFromSelection: fromSelection ? true : nil)
         history.insert(entry, at: 0)
         return entry.id
     }
@@ -54,6 +55,19 @@ final class AppModel {
     func updateHistoryOutput(id: String, output: String) {
         guard let i = history.firstIndex(where: { $0.id == id }) else { return }
         history[i].output = output
+    }
+
+    /// The user rewrote one half of an entry, or filled in an empty one.
+    func editHistory(id: String, input: Bool, text: String, language: String? = nil) {
+        guard let i = history.firstIndex(where: { $0.id == id }) else { return }
+        var entry = history[i]
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text != (input ? entry.input : entry.output) else { return }
+        // Languages the user picked stay. The others follow the new text.
+        let found = text.isEmpty ? nil : language ?? LanguageDetect.detect(text, hints: [input ? entry.inputLanguage : entry.outputLanguage])
+        if input { entry.input = text; entry.inputLanguage = found } else { entry.output = text; entry.outputLanguage = found }
+        entry.editedAt = Date().timeIntervalSince1970 * 1000
+        history[i] = entry
     }
 
     /// The user corrected the language of an entry's input or output.
