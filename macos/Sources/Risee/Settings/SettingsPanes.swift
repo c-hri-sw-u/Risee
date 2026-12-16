@@ -7,7 +7,8 @@ import ServiceManagement
 struct GeneralPane: View {
     let eyeToggle: (Bool) -> Void
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
-    @State private var trusted = SelectionGrabber.isTrusted
+    @State var trusted = SelectionGrabber.isTrusted
+    @State private var watching = true
     private var model: AppModel { .shared }
 
     var body: some View {
@@ -46,26 +47,49 @@ struct GeneralPane: View {
 
             Section {
                 LabeledContent("Accessibility") {
-                    if trusted {
-                        Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                    } else {
-                        Button("Allow…") {
-                            SelectionGrabber.requestTrust()
-                            SelectionGrabber.openAccessibilitySettings()
+                    HStack(spacing: 10) {
+                        HStack(spacing: 4) {
+                            Image(systemName: trusted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                                .foregroundStyle(trusted ? .green : .orange)
+                            Text(trusted ? "Allowed" : "Not allowed").foregroundStyle(.secondary)
+                        }
+                        .accessibilityElement(children: .combine)
+                        if !trusted {
+                            Button("Allow…") {
+                                SelectionGrabber.requestTrust()
+                                SelectionGrabber.openAccessibilitySettings()
+                            }
                         }
                     }
                 }
             } header: {
                 Text("Permissions")
             } footer: {
-                Text("Risee needs Accessibility access to copy the text you have selected in other apps.")
+                Text("Risee needs Accessibility access to copy the text you have selected in other apps."
+                     + (trusted ? "" : " If Risee is already on in the system's list, remove it there and add it again."))
                     .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            trusted = SelectionGrabber.isTrusted
+        // macOS doesn't tell apps when this permission changes, so look while the window is open.
+        .task(id: watching) {
+            while watching, !Task.isCancelled {
+                trusted = SelectionGrabber.isTrusted
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
+            if Self.isSettings(note) { watching = true }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
+            if Self.isSettings(note) { watching = false }
+        }
+    }
+}
+
+extension GeneralPane {
+    private static func isSettings(_ note: Notification) -> Bool {
+        (note.object as? NSWindow)?.windowController is SettingsWindowController
     }
 }
 
