@@ -86,7 +86,7 @@ struct QuickInputView: View {
                     .transition(.opacity)
             }
 
-            interactionLayer(layout)
+            interactionLayer(layout, boards: [(lRing, languageBoard), (pRing, processBoard), (pRing, toolBoard)])
 
             inputBox(p)
                 .offset(x: QI.frameOrigin.x, y: QI.frameOrigin.y)
@@ -131,12 +131,24 @@ struct QuickInputView: View {
         return layout.processes.first { $0.spec.kind != .instruction && $0.hitPath(on: layout.processRing).contains(point) }
     }
 
-    private func interactionLayer(_ layout: QuickInputState.Layout) -> some View {
+    private func interactionLayer(_ layout: QuickInputState.Layout,
+                                  boards: [(RingGeometry, (start: CGFloat, length: CGFloat)?)]) -> some View {
         var union = Path()
+        for case let (ring, board?) in boards {
+            union.addPath(ring.subpath(from: board.start, length: board.length)
+                .strokedPath(StrokeStyle(lineWidth: QI.capsuleBoardHeight, lineCap: .round)))
+        }
         for c in layout.processes where c.spec.kind != .instruction { union.addPath(c.hitPath(on: layout.processRing)) }
         for c in layout.languages { union.addPath(c.hitPath(on: layout.languageRing)) }
 
-        return Color.clear
+        var painted = union
+        for c in layout.processes where c.spec.kind == .instruction { painted.addPath(c.hitPath(on: layout.processRing)) }
+
+        // macOS sends clicks on transparent parts of the window to whatever is behind it, and it does
+        // not count what a Canvas draws. This barely visible fill makes the capsules clickable;
+        // without it a click on one lands in the app behind and the panel closes.
+        return PathShape(path: painted)
+            .fill(Color.gray.opacity(0.02))
             .frame(width: QI.windowWidth, height: state.windowHeight)
             .contentShape(PathShape(path: union))
             .onContinuousHover { phase in

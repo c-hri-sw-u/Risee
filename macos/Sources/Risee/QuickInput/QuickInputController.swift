@@ -51,7 +51,7 @@ final class QuickInputController: NSObject, NSWindowDelegate {
     private func makePanel() -> FloatingPanel {
         let panel = FloatingPanel(size: NSSize(width: QI.windowWidth, height: state.windowHeight))
         panel.delegate = self
-        let host = NSHostingView(rootView: QuickInputView(state: state, dragger: dragger))
+        let host = FirstMouseHostingView(rootView: QuickInputView(state: state, dragger: dragger))
         host.sizingOptions = []
         panel.contentView = host
         dragger.attach(panel)
