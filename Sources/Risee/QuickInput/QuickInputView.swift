@@ -42,12 +42,12 @@ struct QuickInputView: View {
                 .allowsHitTesting(false)
 
             RingMarker(ring: pRing, offset: 0,
-                       color: state.activeProcessId != nil ? p.markerActive : p.markerInactive,
+                       color: state.showsActiveProcess ? p.markerActive : p.markerInactive,
                        shadow: p.markerShadow)
 
             if let marker = layout.languageMarker {
                 RingMarker(ring: lRing, offset: marker,
-                           color: state.activeLanguage != nil ? p.markerActive : p.markerInactive,
+                           color: state.showsActiveProcess && state.activeLanguage != nil ? p.markerActive : p.markerInactive,
                            shadow: p.markerShadow)
                     .transition(.opacity)
             }
@@ -136,7 +136,7 @@ struct QuickInputView: View {
     }
 
     private func languageColors(_ cap: LaidCapsule, _ p: QIPalette) -> (fill: Color, text: Color) {
-        if state.activeLanguage == cap.id { return (p.capsuleActive, p.textActive) }
+        if state.showsActiveProcess, state.activeLanguage == cap.id { return (p.capsuleActive, p.textActive) }
         if state.selectedLanguage == cap.id { return (p.capsuleSelected, p.textSelected) }
         if state.hoveredCapsuleId == cap.id { return (p.capsuleHover, p.textSelected) }
         return (p.capsuleDefault, p.textDefault)

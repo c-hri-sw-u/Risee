@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.2
+
+- The language capsules no longer disappear when you page through the actions after choosing one.
+
 ## 1.0.1
 
 - Risee has its own icon back: the two hand-drawn eyes.
