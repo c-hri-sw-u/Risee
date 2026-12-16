@@ -16,7 +16,8 @@
 - **Make your own actions**, each with its own prompt.
 - **Learn as you go.** The eye panel keeps your recent results on screen, with your own language blurred, so you read the other one first.
 - **Listen.** Any result can be read aloud, by a macOS voice, OpenRouter or Google Cloud.
-- **Look back.** History keeps every result, with copy and language correction.
+- **See what matches.** Select a word in the quick panel to highlight the part of the other text it belongs to, hear it, or save the pair.
+- **Look back.** History keeps every result, and you can copy and edit it.
 
 ## Your key, your Mac
 

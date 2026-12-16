@@ -211,7 +211,7 @@ struct SpeakSymbol: View {
 }
 
 /// A spinner in the colour of the button it stands in.
-private struct Spinner: View {
+struct Spinner: View {
     var body: some View {
         TimelineView(.animation) { time in
             Circle().trim(from: 0, to: 0.7)
@@ -236,6 +236,25 @@ enum LanguageDetect {
         let result = find(text)
         cache.setObject((result ?? "") as NSString, forKey: text as NSString)
         return result
+    }
+
+    /// The language of a few words, given what it probably is. The first hint written in the same
+    /// script wins: "chat" in a French text is French, 学校 in a Japanese one Japanese.
+    static func detect(_ part: String, hints: [String?]) -> String? {
+        guard let script = byScript(part) else { return hints.compactMap { $0 }.first }
+        return hints.compactMap { $0 }.first { scripts(of: $0).contains(script) } ?? detect(part)
+    }
+
+    private static func scripts(of language: String) -> Set<String> {
+        switch language {
+        case "chineseSimplified", "chineseTraditional": return ["chineseSimplified"]
+        case "japanese": return ["japanese", "chineseSimplified"]
+        case "russian", "ukrainian", "bulgarian": return ["russian"]
+        case "arabic", "urdu": return ["arabic"]
+        case "hindi", "marathi": return ["hindi"]
+        case "korean", "thai", "hebrew", "greek", "bengali", "punjabi", "gujarati", "tamil", "kannada", "malayalam": return [language]
+        default: return ["english"]   // every language with Latin letters
+        }
     }
 
     private static func find(_ text: String) -> String? {

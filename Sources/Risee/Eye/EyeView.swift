@@ -65,7 +65,7 @@ struct EyeView: View {
         let t = threshold
         let pid = currentProcessId
         return model.history.filter { e in
-            e.deletedAt == nil && e.input.utf16.count <= t && e.output.utf16.count <= t
+            e.deletedAt == nil && !(e.input.isEmpty && e.output.isEmpty) && e.input.utf16.count <= t && e.output.utf16.count <= t
                 && (pid == nil || e.processId == pid)
         }
     }
@@ -302,33 +302,36 @@ struct EyeView: View {
     private func entry(_ item: HistoryEntry, index: Int) -> some View {
         let inLang = item.inputLanguageId
         let outLang = item.outputLanguageId
-        let native = model.config.nativeLanguage
-        let blurs = model.config.eyeBlursNative
         let left = state.isLeftSide
         return VStack(alignment: left ? .leading : .trailing, spacing: 0) {
-            row(left: left) {
-                EntryCard(text: item.input, index: index + 1, blurred: blurs && inLang == native, palette: p,
-                          hovers: $interactiveHovers, zone: "in-\(item.id)")
-                ActionIcon(symbol: "speaker.wave.2", speechId: "in-\(item.id)", bg: p.actionBg, fg: p.actionText, hover: p.hover) {
-                    Speech.shared.toggle(item.input, languageId: inLang, id: "in-\(item.id)")
-                }
-                .modifier(interactive("speak-in-\(item.id)"))
+            // An entry can have only one half.
+            if !item.input.isEmpty {
+                half(item.input, language: inLang, zone: "in-\(item.id)", of: item, index: index, hasTrash: true)
+            }
+            if !item.output.isEmpty {
+                half(item.output, language: outLang, zone: "out-\(item.id)", of: item, index: index, hasTrash: item.input.isEmpty)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: left ? .leading : .trailing)
+    }
+
+    private func half(_ text: String, language: String?, zone: String, of item: HistoryEntry, index: Int, hasTrash: Bool) -> some View {
+        row(left: state.isLeftSide) {
+            EntryCard(text: text, index: index + 1,
+                      blurred: model.config.eyeBlursNative && language == model.config.nativeLanguage, palette: p,
+                      hovers: $interactiveHovers, zone: zone)
+            ActionIcon(symbol: "speaker.wave.2", speechId: zone, bg: p.actionBg, fg: p.actionText, hover: p.hover) {
+                Speech.shared.toggle(text, languageId: language, id: zone)
+            }
+            .modifier(interactive("speak-\(zone)"))
+            if hasTrash {
                 ActionIcon(symbol: "trash", bg: p.actionBgSecondary, fg: p.actionText, hover: p.hover) {
                     if ["in-\(item.id)", "out-\(item.id)"].contains(Speech.shared.playingId) { Speech.shared.stop() }
                     model.trashHistory(id: item.id)
                 }
                 .modifier(interactive("trash-\(item.id)"))
             }
-            row(left: left) {
-                EntryCard(text: item.output, index: index + 1, blurred: blurs && outLang == native, palette: p,
-                          hovers: $interactiveHovers, zone: "out-\(item.id)")
-                ActionIcon(symbol: "speaker.wave.2", speechId: "out-\(item.id)", bg: p.actionBg, fg: p.actionText, hover: p.hover) {
-                    Speech.shared.toggle(item.output, languageId: outLang, id: "out-\(item.id)")
-                }
-                .modifier(interactive("speak-out-\(item.id)"))
-            }
         }
-        .frame(maxWidth: .infinity, alignment: left ? .leading : .trailing)
     }
 
     @ViewBuilder

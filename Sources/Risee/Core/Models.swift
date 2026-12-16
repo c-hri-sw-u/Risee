@@ -159,13 +159,21 @@ struct HistoryEntry: Codable, Identifiable, Hashable {
     var outputLanguage: String?
     var createdAt: Double          // ms since epoch (same unit as the Electron app)
     var deletedAt: Double?
+    var editedAt: Double?
     // Languages the user picked by hand. Detection never changes these.
     var pickedInputLanguage: String?
     var pickedOutputLanguage: String?
 
     /// The input can be anything, so look at the text. The output's language was asked for, so trust that.
-    var inputLanguageId: String? { pickedInputLanguage ?? LanguageDetect.detect(input) ?? inputLanguage }
-    var outputLanguageId: String? { pickedOutputLanguage ?? outputLanguage ?? LanguageDetect.detect(output) }
+    /// A word or two says little, though, so there the language of the text it came from counts.
+    var inputLanguageId: String? {
+        guard !input.isEmpty else { return nil }
+        return pickedInputLanguage ?? (input.count < 20 ? LanguageDetect.detect(input, hints: [inputLanguage]) : LanguageDetect.detect(input)) ?? inputLanguage
+    }
+    var outputLanguageId: String? {
+        guard !output.isEmpty else { return nil }
+        return pickedOutputLanguage ?? outputLanguage ?? LanguageDetect.detect(output)
+    }
 }
 
 // MARK: - Model provider (bring your own key)

@@ -15,8 +15,11 @@ final class QuickInputState {
 
     let model = AppModel.shared
 
-    var value = ""
-    var output = ""
+    var value = "" { didSet { if value != oldValue { bubble.clear() } } }
+    var output = "" { didSet { if output != oldValue { bubble.clear() } } }
+    /// The action and language the output came from. Nothing while there is no result.
+    private(set) var result: (processId: String, language: String)?
+    let bubble = SelectionBubble()
     var placeholder = "Input text and press Return"
     var inputHeight: CGFloat = QI.minBoxHeight
     var outputHeight: CGFloat = 0
@@ -54,7 +57,18 @@ final class QuickInputState {
 
     @ObservationIgnored private var task: Task<Void, Never>?
 
+    init() { bubble.owner = self }
+
     // MARK: Derived data
+
+    func text(of side: TextSide) -> String { side == .input ? value : output }
+
+    /// The language of a part of a box. A few words say little, so the rest of the text decides too.
+    func language(of part: String, on side: TextSide) -> String? {
+        guard !part.isEmpty else { return nil }
+        let whole = LanguageDetect.detect(text(of: side))
+        return LanguageDetect.detect(part, hints: side == .input ? [whole] : [result?.language, whole])
+    }
 
     var detectedInputLanguage: String? {
         value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : LanguageDetect.detect(value)
@@ -179,6 +193,8 @@ final class QuickInputState {
         task?.cancel()
         value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         output = ""
+        result = nil
+        bubble.clear()
         currentHistoryId = nil
         placeholder = "Input text and press Return"
         processPage = 0
@@ -283,6 +299,7 @@ final class QuickInputState {
     func handle(_ key: Key) {
         switch key {
         case .escape:
+            if bubble.selection != nil { bubble.clear(); return }
             if layer == .language {
                 if activeLanguage != nil { activeLanguage = nil; return }
                 activeProcessId = nil
@@ -351,6 +368,7 @@ final class QuickInputState {
         let input = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !input.isEmpty, let action = model.action(id: processId) else { return }
         currentHistoryId = nil
+        result = nil
         output = "Processing..."
         let settings = model.config.provider
         let inputLang = detectedInputLanguage
@@ -361,6 +379,7 @@ final class QuickInputState {
                 guard let self, !Task.isCancelled else { return }
                 let result = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 self.output = result
+                if !result.isEmpty { self.result = (processId, language) }
                 if action.addToHistory && !result.isEmpty {
                     self.currentHistoryId = self.model.addHistory(processId: action.id, input: input, output: result,
                                                                   inputLanguage: inputLang, outputLanguage: language)
