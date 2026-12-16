@@ -1,0 +1,178 @@
+import AppKit
+import Carbon.HIToolbox
+import Observation
+
+@main
+enum RiseeMain {
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = MainActor.assumeIsolated { AppDelegate() }
+        app.delegate = delegate
+        app.setActivationPolicy(.accessory)   // menu bar app: no Dock icon
+        app.run()
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private let model = AppModel.shared
+    private var statusItem: NSStatusItem!
+    private var hotKey: HotKey?
+    private let quickInput = QuickInputController()
+    private lazy var settings: SettingsWindowController = {
+        let c = SettingsWindowController()
+        c.eyeToggle = { [weak self] on in on ? self?.eye.show() : self?.eye.hide() }
+        return c
+    }()
+    private lazy var history = HistoryWindowController()
+    private lazy var eye = EyeController(openHistory: { [weak self] in self?.history.show() },
+                                         openSettings: { [weak self] in self?.settings.show(pane: nil) })
+
+    private var eyeMenuItem: NSMenuItem!
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        quickInput.openSettings = { [weak self] pane in self?.settings.show(pane: pane) }
+        setupMainMenu()
+        setupStatusItem()
+        applyAppearance()
+        observeAppearance()
+
+        hotKey = HotKey(keyCode: kVK_Space, modifiers: shiftKey | optionKey) { [weak self] in
+            guard let self else { return }
+            self.quickInput.toggleAtCursor(autoCopy: self.model.config.autoCopySelection)
+        }
+
+        if model.config.eyeVisible { eye.show() }
+
+        // First run: no key yet → open the API Keys pane so the app is usable right away.
+        if Keychain.apiKey(for: model.config.provider.kind) == nil {
+            settings.show(pane: "apiKeys")
+        }
+    }
+
+    // MARK: Main menu
+
+    /// A menu bar app shows no main menu, but AppKit still routes ⌘V, ⌘C, ⌘Z… through it.
+    /// Without one, those shortcuts do nothing in text fields (e.g. pasting an API key).
+    private func setupMainMenu() {
+        NSApp.mainMenu = Self.makeMainMenu(settingsTarget: self, settingsAction: #selector(openSettings))
+    }
+
+    static func makeMainMenu(settingsTarget: AnyObject?, settingsAction: Selector?) -> NSMenu {
+        func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem {
+            let menu = NSMenu(title: title)
+            items.forEach(menu.addItem)
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.submenu = menu
+            return item
+        }
+
+        let settings = NSMenuItem(title: "Settings…", action: settingsAction, keyEquivalent: ",")
+        settings.target = settingsTarget
+        let redo = NSMenuItem(title: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+
+        let main = NSMenu()
+        main.addItem(submenu("Risee", [
+            settings,
+            .separator(),
+            NSMenuItem(title: "Quit Risee", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        ]))
+        main.addItem(submenu("Edit", [
+            NSMenuItem(title: "Undo", action: Selector(("undo:")), keyEquivalent: "z"),
+            redo,
+            .separator(),
+            NSMenuItem(title: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x"),
+            NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c"),
+            NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v"),
+            NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        ]))
+        main.addItem(submenu("Window", [
+            NSMenuItem(title: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        ]))
+        return main
+    }
+
+    // MARK: Menu bar
+
+    private func setupStatusItem() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let button = statusItem.button {
+            let image = Bundle.main.image(forResource: "iconTemplate")
+                ?? NSImage(systemSymbolName: "eye", accessibilityDescription: "Risee")
+            image?.size = NSSize(width: 18, height: 18)
+            image?.isTemplate = true
+            button.image = image
+            button.toolTip = "Risee"
+        }
+
+        let menu = NSMenu()
+        menu.delegate = self
+
+        let quick = NSMenuItem(title: "Open Quick Panel", action: #selector(openQuickPanel), keyEquivalent: " ")
+        quick.keyEquivalentModifierMask = [.shift, .option]
+        menu.addItem(quick)
+
+        eyeMenuItem = NSMenuItem(title: "Hide Eye Panel", action: #selector(toggleEye), keyEquivalent: "")
+        menu.addItem(eyeMenuItem)
+
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: "History…", action: #selector(openHistory), keyEquivalent: "y"))
+        menu.addItem(NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ","))
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: "Quit Risee", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+
+        for item in menu.items where item.action != #selector(NSApplication.terminate(_:)) { item.target = self }
+        // macOS 26 and later put an icon on Settings and Quit by themselves. Give every item one.
+        let symbols: [Selector: String] = [
+            #selector(openQuickPanel): "character.cursor.ibeam", #selector(openHistory): "clock",
+            #selector(openSettings): "gear", #selector(NSApplication.terminate(_:)): "power"]
+        for item in menu.items where item.image == nil {
+            if let action = item.action, let symbol = symbols[action] { item.image = Self.symbol(symbol) }
+        }
+        menu.items.forEach(Self.alwaysShowImage)
+        statusItem.menu = menu
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        eyeMenuItem.title = eye.isVisible ? "Hide Eye Panel" : "Show Eye Panel"
+        eyeMenuItem.image = Self.symbol(eye.isVisible ? "eye.slash" : "eye")
+    }
+
+    /// macOS 27 hides most menu images unless the item asks for them (NSMenuItem.preferredImageVisibility,
+    /// 1 = visible). Set by name so the app still builds with older SDKs.
+    static func alwaysShowImage(_ item: NSMenuItem) {
+        guard item.responds(to: Selector(("setPreferredImageVisibility:"))) else { return }
+        item.setValue(1, forKey: "preferredImageVisibility")
+    }
+
+    private static func symbol(_ name: String) -> NSImage? {
+        NSImage(systemSymbolName: name, accessibilityDescription: nil)
+    }
+
+    @objc private func openQuickPanel() { quickInput.showAtCursor(autoCopy: false) }
+    @objc private func toggleEye() { eye.toggle() }
+    @objc private func openHistory() { history.show() }
+    @objc private func openSettings() { settings.show(pane: nil) }
+
+    // MARK: Appearance
+
+    private func applyAppearance() {
+        switch model.config.appearance {
+        case .system: NSApp.appearance = nil
+        case .light: NSApp.appearance = NSAppearance(named: .aqua)
+        case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
+        }
+    }
+
+    private func observeAppearance() {
+        withObservationTracking {
+            _ = model.config.appearance
+        } onChange: { [weak self] in
+            DispatchQueue.main.async {
+                self?.applyAppearance()
+                self?.observeAppearance()
+            }
+        }
+    }
+}
