@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import Combine
 import Observation
 
 @main
@@ -29,6 +30,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                          openSettings: { [weak self] in self?.settings.show(pane: nil) })
 
     private var eyeMenuItem: NSMenuItem!
+    private var updateMenuItem: NSMenuItem!
+    private var automaticUpdatesMenuItem: NSMenuItem!
+    /// Whether an update window would get in the way right now.
+    private let inUse = CurrentValueSubject<Bool, Never>(false)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         quickInput.openSettings = { [weak self] pane in self?.settings.show(pane: pane) }
@@ -43,6 +48,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         if model.config.eyeVisible { eye.show() }
+
+        observeUse()
+        Updates.shared.start(busy: inUse.eraseToAnyPublisher())
 
         // First run: no key yet → open the API Keys pane so the app is usable right away.
         if Keychain.apiKey(for: model.config.provider.kind) == nil {
@@ -120,13 +128,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(NSMenuItem(title: "History…", action: #selector(openHistory), keyEquivalent: "y"))
         menu.addItem(NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ","))
         menu.addItem(.separator())
+        updateMenuItem = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+        menu.addItem(updateMenuItem)
+        automaticUpdatesMenuItem = NSMenuItem(title: "Check Automatically", action: #selector(toggleAutomaticUpdates), keyEquivalent: "")
+        menu.addItem(automaticUpdatesMenuItem)
+        menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit Risee", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
 
         for item in menu.items where item.action != #selector(NSApplication.terminate(_:)) { item.target = self }
         // macOS 26 and later put an icon on Settings and Quit by themselves. Give every item one.
         let symbols: [Selector: String] = [
             #selector(openQuickPanel): "character.cursor.ibeam", #selector(openHistory): "clock",
-            #selector(openSettings): "gear", #selector(NSApplication.terminate(_:)): "power"]
+            #selector(openSettings): "gear", #selector(checkForUpdates): "arrow.triangle.2.circlepath",
+            #selector(NSApplication.terminate(_:)): "power"]
         for item in menu.items where item.image == nil {
             if let action = item.action, let symbol = symbols[action] { item.image = Self.symbol(symbol) }
         }
@@ -137,6 +151,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         eyeMenuItem.title = eye.isVisible ? "Hide Eye Panel" : "Show Eye Panel"
         eyeMenuItem.image = Self.symbol(eye.isVisible ? "eye.slash" : "eye")
+        let updates = Updates.shared
+        updateMenuItem.title = updates.waiting.map { "Update to Risee \($0)…" } ?? "Check for Updates…"
+        automaticUpdatesMenuItem.state = updates.automatic ? .on : .off
+        updateMenuItem.isHidden = !updates.available
+        automaticUpdatesMenuItem.isHidden = !updates.available
     }
 
     /// macOS 27 hides most menu images unless the item asks for them (NSMenuItem.preferredImageVisibility,
@@ -154,6 +173,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleEye() { eye.toggle() }
     @objc private func openHistory() { history.show() }
     @objc private func openSettings() { settings.show(pane: nil) }
+
+    @objc private func checkForUpdates() { Updates.shared.check() }
+    @objc private func toggleAutomaticUpdates() { Updates.shared.automatic.toggle() }
+
+    private func observeUse() {
+        let on = withObservationTracking {
+            let open = quickInput.state.isOpen
+            return Speech.shared.playingId != nil || open
+        } onChange: { [weak self] in
+            DispatchQueue.main.async { self?.observeUse() }
+        }
+        inUse.send(on)
+    }
 
     // MARK: Appearance
 

@@ -104,11 +104,13 @@ final class QuickInputController: NSObject, NSWindowDelegate {
             origin = WindowDragger.clamp(origin: origin, size: size, near: mouse)
             panel.setFrame(NSRect(origin: origin, size: size), display: true)
             panel.makeKeyAndOrderFront(nil)
+            state.isOpen = true
         }
     }
 
     func hide() {
         panel?.orderOut(nil)
+        state.isOpen = false
     }
 
     // MARK: NSWindowDelegate
