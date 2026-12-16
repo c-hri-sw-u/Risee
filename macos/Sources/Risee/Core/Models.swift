@@ -261,7 +261,7 @@ struct AppConfig: Codable {
         eyeEdge = try? c.decode(EyeEdge.self, forKey: .eyeEdge)
         processThresholds = (try? c.decode([String: Int].self, forKey: .processThresholds)) ?? d.processThresholds
         provider = (try? c.decode(ProviderSettings.self, forKey: .provider)) ?? d.provider
-        if provider.model == provider.kind.retiredDefault { provider.model = provider.kind.defaultModel }
+        if provider.model.isEmpty || provider.model == provider.kind.retiredDefault { provider.model = provider.kind.defaultModel }
         speech = (try? c.decode(SpeechSettings.self, forKey: .speech)) ?? d.speech
     }
 }
