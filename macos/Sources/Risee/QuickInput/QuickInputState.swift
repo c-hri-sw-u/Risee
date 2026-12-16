@@ -133,7 +133,7 @@ final class QuickInputState {
     }
 
     var boardHeight: CGFloat {
-        inputHeight + (output.isEmpty ? 0 : outputHeight + QI.outputGap + QI.boardOutputExtra)
+        inputHeight + (output.isEmpty ? 0 : outputHeight + QI.outputGap)
     }
 
     var windowHeight: CGFloat {

@@ -16,6 +16,14 @@ final class KeyTextView: NSTextView {
         layout.manager.drawGlyphs(forGlyphRange: layout.manager.glyphRange(for: layout.container), at: textContainerOrigin)
     }
 
+    /// New text takes over the font of the text it replaces, which for Korean or Chinese is a fallback
+    /// font. Left alone, English that follows Korean would be drawn in the Korean font.
+    func resetFont() {
+        guard !hasMarkedText(), let storage = textStorage else { return }
+        storage.addAttribute(.font, value: LineLayout.font, range: NSRange(location: 0, length: storage.length))
+        typingAttributes[.font] = LineLayout.font
+    }
+
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
         super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
         needsDisplay = true
@@ -39,10 +47,36 @@ final class KeyTextView: NSTextView {
     }
 }
 
+/// How much text is scrolled out of sight above and below, up to the length of the fade.
+struct HiddenText: Equatable {
+    static let fade: CGFloat = 24
+    var above: CGFloat = 0
+    var below: CGFloat = 0
+}
+
+/// Fades the edges behind which there is more text. The fade grows with the scrolling, so it never pops in.
+struct ScrollFade: View {
+    let hidden: HiddenText
+
+    var body: some View {
+        VStack(spacing: 0) {
+            edge(hidden.above, from: .top, to: .bottom)
+            Color.black
+            edge(hidden.below, from: .bottom, to: .top)
+        }
+    }
+
+    private func edge(_ amount: CGFloat, from: UnitPoint, to: UnitPoint) -> some View {
+        LinearGradient(colors: [.black.opacity(1 - amount / HiddenText.fade), .black], startPoint: from, endPoint: to)
+            .frame(height: HiddenText.fade)
+    }
+}
+
 /// Multi-line text field that reports its natural height (like the auto-growing <textarea>).
 struct GrowingTextView: NSViewRepresentable {
     @Binding var text: String
     @Binding var height: CGFloat
+    @Binding var hidden: HiddenText
     var textColor: NSColor
     var focusToken: Int = 0
     var selectAllOnFocus: Bool = false
@@ -81,9 +115,21 @@ struct GrowingTextView: NSViewRepresentable {
         tv.isAutomaticDashSubstitutionEnabled = false
         tv.isAutomaticTextReplacementEnabled = false
         tv.delegate = context.coordinator
-        tv.string = text
+        // In this order: a text view that gets its text before it is in the scroll view grows upwards,
+        // ends up above the top, and a long text then opens already scrolled down.
         scroll.documentView = tv
+        tv.string = text
+        tv.setFrameOrigin(.zero)
         context.coordinator.textView = tv
+        scroll.contentView.postsBoundsChangedNotifications = true
+        scroll.contentView.postsFrameChangedNotifications = true
+        tv.postsFrameChangedNotifications = true
+        let moved = #selector(Coordinator.scrolled)
+        NotificationCenter.default.addObserver(context.coordinator, selector: moved, name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+        let resized = #selector(Coordinator.resized)
+        NotificationCenter.default.addObserver(context.coordinator, selector: resized, name: NSView.frameDidChangeNotification, object: scroll.contentView)
+        NotificationCenter.default.addObserver(context.coordinator, selector: resized, name: NSView.frameDidChangeNotification, object: tv)
+        NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.userScrolls), name: NSScrollView.willStartLiveScrollNotification, object: scroll)
         return scroll
     }
 
@@ -98,6 +144,9 @@ struct GrowingTextView: NSViewRepresentable {
         tv.insertionPointColor = textColor
         if tv.string != text, !tv.hasMarkedText() {
             tv.string = text
+            tv.resetFont()
+            context.coordinator.staysAtTop = true
+            context.coordinator.resized()
             tv.needsDisplay = true
         }
         context.coordinator.measure()
@@ -114,13 +163,42 @@ struct GrowingTextView: NSViewRepresentable {
         var parent: GrowingTextView
         weak var textView: KeyTextView?
         var lastFocusToken = -1
+        /// New text is read from its top. While the box grows to fit it, AppKit scrolls it down, so it
+        /// is put back until the user types or scrolls.
+        var staysAtTop = true
 
         init(_ parent: GrowingTextView) { self.parent = parent }
 
         func textDidChange(_ notification: Notification) {
             guard let tv = textView else { return }
+            staysAtTop = false
+            tv.resetFont()
             parent.text = tv.string
             measure()
+        }
+
+        @objc func userScrolls() { staysAtTop = false }
+
+        @objc func resized() {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.staysAtTop, let scroll = self.textView?.enclosingScrollView,
+                      scroll.contentView.bounds.minY != 0 else { return }
+                scroll.contentView.scroll(to: .zero)
+                scroll.reflectScrolledClipView(scroll.contentView)
+            }
+            scrolled()
+        }
+
+        @objc func scrolled() {
+            // Later, because this can arrive while SwiftUI is laying out the view.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let tv = self.textView, let clip = tv.enclosingScrollView?.contentView else { return }
+                func amount(_ distance: CGFloat) -> CGFloat {
+                    min(max(distance - BoxMetrics.verticalInset, 0), HiddenText.fade)
+                }
+                let now = HiddenText(above: amount(clip.bounds.minY), below: amount(tv.frame.height - clip.bounds.maxY))
+                if now != self.parent.hidden { self.parent.hidden = now }
+            }
         }
 
         func measure() {

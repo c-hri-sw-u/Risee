@@ -16,15 +16,14 @@ enum QI {
     static let toolGap: CGFloat = 24
     static let instructionAfterToolsGap: CGFloat = 108
     static let startLead: CGFloat = 8
-    static let boardOutputExtra: CGFloat = 6
     static let capsuleHeight: CGFloat = 24
     static let capsulePaddingX: CGFloat = 12
     static let capsuleBoardHeight: CGFloat = 34
     static let chainWidth: CGFloat = 8
     static let fusionRadius: CGFloat = 10      // how softly capsules melt into the chain
-    static let outputGap: CGFloat = 1
+    static let outputGap: CGFloat = 7          // between the input and output boxes
     static let minBoxHeight: CGFloat = 40
-    static let maxBoxHeight: CGFloat = 106
+    static let maxBoxHeight: CGFloat = 120     // five whole lines
     static let iconCapsuleLength: CGFloat = 16 + 2 * 12
     static let pageArrowLength: CGFloat = 36
     static let symbolAdvance: CGFloat = 16     // a symbol and the gap before its label

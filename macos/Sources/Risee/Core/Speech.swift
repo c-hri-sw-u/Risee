@@ -9,6 +9,8 @@ final class Speech: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
     static let shared = Speech()
     /// Which button's text is being read aloud (or is loading), if any.
     private(set) var playingId: String?
+    /// True while a cloud voice is being fetched, before any sound.
+    private(set) var isLoading = false
     /// Why the cloud voice failed last time. The macOS voice spoke instead.
     private(set) var lastError: String?
     /// The utterance or audio player that is playing now.
@@ -31,6 +33,7 @@ final class Speech: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
 
     func stop() {
         playingId = nil
+        isLoading = false
         current = nil
         loading?.cancel()
         loading = nil
@@ -77,6 +80,7 @@ final class Speech: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
             speakWithSystemVoice(trimmed, languageId: language)
             return
         }
+        isLoading = true
         loading = Task { @MainActor in
             do {
                 let audio = try await cloudAudio(trimmed, languageId: language)
@@ -85,10 +89,12 @@ final class Speech: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
                 player.delegate = self
                 self.player = player
                 current = ObjectIdentifier(player)
+                isLoading = false
                 player.play()
                 lastError = nil
             } catch {
                 guard !Task.isCancelled else { return }
+                isLoading = false
                 lastError = error.localizedDescription
                 speakWithSystemVoice(trimmed, languageId: language)
             }
@@ -184,7 +190,7 @@ enum GoogleSpeech {
     }
 }
 
-/// The icon of a read-aloud button: a speaker, with moving waves while it plays, and a stop sign when
+/// The icon of a read-aloud button: a speaker, a spinner while the sound is being fetched, then moving waves while it plays, and a stop sign when
 /// the pointer comes back to it. Right after the click the waves stay, so the start is visible.
 struct SpeakSymbol: View {
     let id: String
@@ -193,11 +199,26 @@ struct SpeakSymbol: View {
 
     var body: some View {
         let playing = Speech.shared.playingId == id
+        let waiting = playing && Speech.shared.isLoading && !showsStop
         Image(systemName: playing && showsStop ? "stop.fill" : "speaker.wave.2")
             .symbolEffect(.variableColor.iterative, isActive: playing && !showsStop)
-            .accessibilityLabel(playing ? "Stop reading" : "Read aloud")
+            .opacity(waiting ? 0 : 1)
+            .overlay { if waiting { Spinner() } }
+            .accessibilityLabel(waiting ? "Loading" : playing ? "Stop reading" : "Read aloud")
             .onChange(of: hovering) { _, inside in showsStop = inside && playing }
             .onChange(of: playing) { _, now in if !now { showsStop = false } }
+    }
+}
+
+/// A spinner in the colour of the button it stands in.
+private struct Spinner: View {
+    var body: some View {
+        TimelineView(.animation) { time in
+            Circle().trim(from: 0, to: 0.7)
+                .stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                .frame(width: 11, height: 11)
+                .rotationEffect(.degrees(time.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.9) * 400))
+        }
     }
 }
 

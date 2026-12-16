@@ -262,6 +262,8 @@ private struct TextBox: View {
     let onSpeak: () -> Void
     let onCopy: () -> Void
     let onBlur: (() -> Void)?
+    @State private var hidden = HiddenText()
+
     var body: some View {
         let tall = BoxMetrics.isTall(height)
         let radius = min(24, height / 2)
@@ -271,10 +273,11 @@ private struct TextBox: View {
                 .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(palette.inputBorder, lineWidth: 1))
                 .shadow(color: palette.inputShadow, radius: 5)
 
-            GrowingTextView(text: $text, height: $height, textColor: NSColor(palette.inputText),
+            GrowingTextView(text: $text, height: $height, hidden: $hidden, textColor: NSColor(palette.inputText),
                             focusToken: focusToken, selectAllOnFocus: selectAllOnFocus,
                             placeholder: placeholder ?? "", placeholderColor: NSColor(palette.placeholder),
                             onKey: onKey, onBlur: onBlur)
+                .mask(ScrollFade(hidden: hidden))
                 .padding(.leading, BoxMetrics.leadingPadding)
                 .padding(.trailing, BoxMetrics.trailingPadding(tall: tall))
                 .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
