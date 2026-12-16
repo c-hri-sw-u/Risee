@@ -30,5 +30,7 @@
 	<true/>
 	<key>SUFeedURL</key>
 	<string>https://github.com/c-hri-sw-u/Risee/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>Hbrt9/4NOW5j0nLU8cCVqhBLZ3WFALKn5MQ6KcXQ2cQ=</string>
 </dict>
 </plist>
