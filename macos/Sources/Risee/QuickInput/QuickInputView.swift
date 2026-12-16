@@ -22,11 +22,19 @@ struct QuickInputView: View {
         let lRing = layout.languageRing
         let showLanguages = !layout.languages.isEmpty
 
-        let processBoard = RingLayout.span(of: layout.processes.filter { ([.process, .pageControl, .edit] as [CapsuleKind]).contains($0.spec.kind) })
-        let toolBoard = RingLayout.span(of: layout.processes.filter { ([.pin, .drag, .close] as [CapsuleKind]).contains($0.spec.kind) })
+        let processBoard = RingLayout.span(of: layout.processes.filter { $0.spec.kind.board == .actions })
+        let toolBoard = RingLayout.span(of: layout.processes.filter { $0.spec.kind.board == .tools })
         let languageBoard = RingLayout.span(of: layout.languages)
 
         ZStack(alignment: .topLeading) {
+            // Blur what is behind the window, only where a board is.
+            BoardBlur(path: state.ring(inset: QI.boardInset).fullPath)
+            if let b = languageBoard {
+                RingBlur(ring: lRing, start: b.start, length: b.length).transition(.opacity)
+            }
+            if let b = processBoard { RingBlur(ring: pRing, start: b.start, length: b.length) }
+            if let b = toolBoard { RingBlur(ring: pRing, start: b.start, length: b.length) }
+
             // Board behind the input/output boxes.
             state.ring(inset: QI.boardInset).fullPath
                 .fill(p.boardBg)
@@ -61,28 +69,32 @@ struct QuickInputView: View {
 
             // Chain lines
             if let b = languageBoard {
-                RingStrokeView(ring: lRing, start: b.start, length: b.length, lineWidth: 8, color: p.chain)
+                RingStrokeView(ring: lRing, start: b.start, length: b.length, lineWidth: QI.chainWidth, color: p.chain)
                     .transition(.opacity)
             }
             if let b = processBoard {
-                RingStrokeView(ring: pRing, start: b.start, length: b.length, lineWidth: 8, color: p.chain)
+                RingStrokeView(ring: pRing, start: b.start, length: b.length, lineWidth: QI.chainWidth, color: p.chain)
             }
             if let b = toolBoard {
-                RingStrokeView(ring: pRing, start: b.start, length: b.length, lineWidth: 8, color: p.chain)
+                RingStrokeView(ring: pRing, start: b.start, length: b.length, lineWidth: QI.chainWidth, color: p.chain)
             }
 
             ForEach(layout.processes) { cap in
                 let colors = processColors(cap, p)
                 CapsuleView(ring: pRing, start: cap.start, length: cap.length, spec: cap.spec,
                             fill: colors.fill, textColor: colors.text, glow: colors.fill,
-                            autoFlip: cap.spec.kind == .instruction || cap.spec.symbol == "arrow.counterclockwise")
+                            autoFlip: cap.spec.kind == .instruction || cap.spec.symbol == "arrow.counterclockwise",
+                            chain: p.chain, joinsBefore: joined(cap, in: layout.processes, before: true),
+                            joinsAfter: joined(cap, in: layout.processes, before: false))
             }
 
             ForEach(layout.languages) { cap in
                 let colors = languageColors(cap, p)
                 CapsuleView(ring: lRing, start: cap.start, length: cap.length, spec: cap.spec,
                             fill: colors.fill, textColor: colors.text, glow: colors.fill,
-                            autoFlip: cap.spec.kind == .language || cap.spec.symbol == "arrow.counterclockwise")
+                            autoFlip: cap.spec.kind == .language || cap.spec.symbol == "arrow.counterclockwise",
+                            chain: p.chain, joinsBefore: joined(cap, in: layout.languages, before: true),
+                            joinsAfter: joined(cap, in: layout.languages, before: false))
                     .transition(.opacity)
             }
 
@@ -100,6 +112,12 @@ struct QuickInputView: View {
         .animation(.easeOut(duration: 0.22), value: animationKey(layout))
         .animation(.easeInOut(duration: 0.3), value: showLanguages)
         .onChange(of: animationKey(layout)) { _, _ in state.ensureLanguageSelection() }
+    }
+
+    /// Whether a capsule has a neighbour on the same board, on the given side.
+    private func joined(_ cap: LaidCapsule, in all: [LaidCapsule], before: Bool) -> Bool {
+        guard let board = cap.spec.kind.board else { return false }
+        return all.contains { $0.spec.kind.board == board && (before ? $0.start < cap.start : $0.start > cap.start) }
     }
 
     private func animationKey(_ layout: QuickInputState.Layout) -> [CGFloat] {
@@ -197,7 +215,7 @@ struct QuickInputView: View {
         TextBox(text: $state.value, height: $state.inputHeight, palette: p,
                 placeholder: state.value.isEmpty ? state.placeholder : nil,
                 focusToken: state.focusToken, selectAllOnFocus: state.selectAllOnFocus,
-                copied: state.inputCopied,
+                copied: state.inputCopied, speechId: "quick-input",
                 onKey: handleKey,
                 onSpeak: { state.speakInput() },
                 onCopy: { state.copy(state.value, input: true) },
@@ -207,7 +225,7 @@ struct QuickInputView: View {
     private func outputBox(_ p: QIPalette) -> some View {
         TextBox(text: $state.output, height: $state.outputHeight, palette: p,
                 placeholder: nil, focusToken: 0, selectAllOnFocus: false,
-                copied: state.outputCopied,
+                copied: state.outputCopied, speechId: "quick-output",
                 onKey: nil,
                 onSpeak: { state.speakOutput() },
                 onCopy: { state.copy(state.output, input: false) },
@@ -239,12 +257,11 @@ private struct TextBox: View {
     let focusToken: Int
     let selectAllOnFocus: Bool
     let copied: Bool
+    let speechId: String
     let onKey: ((NSEvent) -> Bool)?
     let onSpeak: () -> Void
     let onCopy: () -> Void
     let onBlur: (() -> Void)?
-    @State private var composing = false
-
     var body: some View {
         let tall = BoxMetrics.isTall(height)
         let radius = min(24, height / 2)
@@ -256,26 +273,19 @@ private struct TextBox: View {
 
             GrowingTextView(text: $text, height: $height, textColor: NSColor(palette.inputText),
                             focusToken: focusToken, selectAllOnFocus: selectAllOnFocus,
-                            onKey: onKey, onBlur: onBlur, onComposing: { composing = $0 })
+                            placeholder: placeholder ?? "", placeholderColor: NSColor(palette.placeholder),
+                            onKey: onKey, onBlur: onBlur)
                 .padding(.leading, BoxMetrics.leadingPadding)
                 .padding(.trailing, BoxMetrics.trailingPadding(tall: tall))
                 .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
 
-            if let placeholder, !composing {
-                Text(placeholder)
-                    .font(.system(size: 14))
-                    .foregroundStyle(palette.placeholder)
-                    .padding(.leading, 16)
-                    .padding(.top, 10)
-                    .allowsHitTesting(false)
-            }
-
             let layout = tall ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
             layout {
-                BoxButton(symbol: "speaker.wave.2", palette: palette, disabled: text.isEmpty, action: onSpeak)
+                BoxButton(symbol: "speaker.wave.2", speechId: speechId, palette: palette,
+                          disabled: text.isEmpty && Speech.shared.playingId != speechId, action: onSpeak)
                 BoxButton(symbol: copied ? "checkmark" : "doc.on.doc", palette: palette, disabled: text.isEmpty, action: onCopy)
             }
-            .padding(.top, 8)
+            .padding(.top, (QI.minBoxHeight - 24) / 2)   // centred on the first line
             .padding(.trailing, 10)
             .frame(maxWidth: .infinity, alignment: .topTrailing)
         }
@@ -285,6 +295,7 @@ private struct TextBox: View {
 
 private struct BoxButton: View {
     let symbol: String
+    var speechId: String? = nil
     let palette: QIPalette
     let disabled: Bool
     let action: () -> Void
@@ -292,7 +303,9 @@ private struct BoxButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
+            Group {
+                if let speechId { SpeakSymbol(id: speechId, hovering: hover) } else { Image(systemName: symbol) }
+            }
                 .font(.system(size: 13, weight: .medium))
                 .frame(width: 24, height: 24)
                 .foregroundStyle(hover ? palette.buttonTextHover : palette.buttonText)

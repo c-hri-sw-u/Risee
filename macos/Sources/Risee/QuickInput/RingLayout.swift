@@ -20,6 +20,8 @@ enum QI {
     static let capsuleHeight: CGFloat = 24
     static let capsulePaddingX: CGFloat = 12
     static let capsuleBoardHeight: CGFloat = 34
+    static let chainWidth: CGFloat = 8
+    static let fusionRadius: CGFloat = 10      // how softly capsules melt into the chain
     static let outputGap: CGFloat = 1
     static let minBoxHeight: CGFloat = 40
     static let maxBoxHeight: CGFloat = 106
@@ -38,6 +40,16 @@ enum CapsuleKind: Equatable {
     var isTool: Bool { [.edit, .pin, .drag, .close].contains(self) }
     /// Drawn upright at the capsule centre instead of following the path.
     var isUpright: Bool { [.pin, .drag, .close, .edit, .languageEdit].contains(self) }
+    enum Board { case actions, tools, languages }
+    /// The strip the capsule sits on. The instruction text has none.
+    var board: Board? {
+        switch self {
+        case .process, .pageControl, .edit: return .actions
+        case .pin, .drag, .close: return .tools
+        case .language, .languagePage, .languageEdit: return .languages
+        case .instruction: return nil
+        }
+    }
     var isPage: Bool { [.pageControl, .languagePage].contains(self) }
 }
 

@@ -80,6 +80,42 @@ struct RingGeometry: Equatable {
         return path
     }
 
+    /// A capsule lying on the ring that flares into the chain where it has a neighbour, as if the
+    /// two had melted together. The flare is an arc tangent to both the round end and the chain.
+    func fusedCapsule(start: CGFloat, length l: CGFloat, joinsBefore: Bool, joinsAfter: Bool) -> Path {
+        let cap = QI.capsuleHeight / 2, neck = QI.chainWidth / 2, r = QI.fusionRadius
+        let reach = sqrt((cap + r) * (cap + r) - (neck + r) * (neck + r))   // cap centre → where the flare meets the chain
+        let contact = cap * reach / (cap + r)                               // cap centre → where it leaves the round end
+        let from = start + cap, to = start + max(l - cap, cap)
+
+        /// Half the width at distance `d` beyond the centre of a round end.
+        func halfWidth(_ d: CGFloat, joined: Bool) -> CGFloat {
+            if joined && d > contact { return neck + r - sqrt(max(0, r * r - (reach - d) * (reach - d))) }
+            return sqrt(max(0, cap * cap - d * d))
+        }
+        let before = joinsBefore ? reach : cap, after = joinsAfter ? reach : cap
+        var samples: [(s: CGFloat, w: CGFloat)] = []
+        for i in 0...20 {   // closer together towards the tip, where the outline turns fastest
+            let d = before * cos(CGFloat(i) / 20 * .pi / 2)
+            samples.append((from - d, halfWidth(d, joined: joinsBefore)))
+        }
+        let n = max(1, Int((to - from) / 2))
+        for i in 1...n { samples.append((from + (to - from) * CGFloat(i) / CGFloat(n), cap)) }
+        for i in 1...20 {
+            let d = after * sin(CGFloat(i) / 20 * .pi / 2)
+            samples.append((to + d, halfWidth(d, joined: joinsAfter)))
+        }
+
+        func edge(_ sample: (s: CGFloat, w: CGFloat), _ side: CGFloat) -> CGPoint {
+            let (p, a) = point(at: sample.s)
+            return CGPoint(x: p.x - sin(a) * sample.w * side, y: p.y + cos(a) * sample.w * side)
+        }
+        var path = Path()
+        path.addLines(samples.map { edge($0, 1) } + samples.reversed().map { edge($0, -1) })
+        path.closeSubpath()
+        return path
+    }
+
     /// Full closed ring path.
     var fullPath: Path {
         var p = subpath(from: 0, length: length)

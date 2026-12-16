@@ -1,13 +1,51 @@
 import AVFoundation
 import NaturalLanguage
+import SwiftUI
 
 /// Text-to-speech using the voices built into macOS (free, offline, no key needed).
 @MainActor
-final class Speech {
+@Observable
+final class Speech: NSObject, AVSpeechSynthesizerDelegate {
     static let shared = Speech()
-    private let synth = AVSpeechSynthesizer()
+    /// Which button's text is being read aloud, if any.
+    private(set) var playingId: String?
+    @ObservationIgnored private var currentUtterance: ObjectIdentifier?
+    @ObservationIgnored private let synth = AVSpeechSynthesizer()
 
-    func speak(_ text: String, languageId: String?) {
+    private override init() {
+        super.init()
+        synth.delegate = self
+    }
+
+    /// Reads the text aloud, or stops if this same button is already playing.
+    func toggle(_ text: String, languageId: String?, id: String) {
+        if playingId == id { stop() } else { speak(text, languageId: languageId, id: id) }
+    }
+
+    func stop() {
+        playingId = nil
+        currentUtterance = nil
+        synth.stopSpeaking(at: .immediate)
+    }
+
+    nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        ended(ObjectIdentifier(utterance))
+    }
+
+    nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        ended(ObjectIdentifier(utterance))
+    }
+
+    /// Ignores the end of an utterance that a newer one has already replaced.
+    private nonisolated func ended(_ utterance: ObjectIdentifier) {
+        Task { @MainActor in
+            guard self.currentUtterance == utterance else { return }
+            self.currentUtterance = nil
+            self.playingId = nil
+        }
+    }
+
+    private func speak(_ text: String, languageId: String?, id: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
@@ -18,6 +56,8 @@ final class Speech {
         if let code, let voice = Self.bestVoice(for: code) {
             utterance.voice = voice
         }
+        currentUtterance = ObjectIdentifier(utterance)
+        playingId = id
         synth.speak(utterance)
     }
 
@@ -32,6 +72,23 @@ final class Speech {
             if ae != be { return ae }
             return a.quality.rawValue > b.quality.rawValue
         }.first ?? AVSpeechSynthesisVoice(language: code)
+    }
+}
+
+/// The icon of a read-aloud button: a speaker, with moving waves while it plays, and a stop sign when
+/// the pointer comes back to it. Right after the click the waves stay, so the start is visible.
+struct SpeakSymbol: View {
+    let id: String
+    let hovering: Bool
+    @State private var showsStop = false
+
+    var body: some View {
+        let playing = Speech.shared.playingId == id
+        Image(systemName: playing && showsStop ? "stop.fill" : "speaker.wave.2")
+            .symbolEffect(.variableColor.iterative, isActive: playing && !showsStop)
+            .accessibilityLabel(playing ? "Stop reading" : "Read aloud")
+            .onChange(of: hovering) { _, inside in showsStop = inside && playing }
+            .onChange(of: playing) { _, now in if !now { showsStop = false } }
     }
 }
 

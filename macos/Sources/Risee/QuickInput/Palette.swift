@@ -30,7 +30,7 @@ struct QIPalette {
     static let light = QIPalette(
         inputBg: Color(hex: 0xFFFFFF, alpha: 0xEE / 255), inputBorder: Color(r: 200, g: 200, b: 200, a: 0.2),
         inputText: Color(hex: 0x1A1A1A), placeholder: Color(hex: 0x888888), inputShadow: .white,
-        boardBg: Color(r: 220, g: 220, b: 220, a: 0.6), boardShadow: Color(r: 80, g: 80, b: 80, a: 0.2),
+        boardBg: Color(r: 220, g: 220, b: 220, a: 0.2), boardShadow: Color(r: 80, g: 80, b: 80, a: 0.2),
         capsuleActive: Color(hex: 0x1A1A1A), capsuleSelected: Color(hex: 0xBBBBBB), capsuleDefault: .white,
         textActive: .white, textSelected: Color(hex: 0x1A1A1A), textDefault: Color(hex: 0x333333),
         markerActive: Color(hex: 0x1A1A1A), markerInactive: Color(hex: 0xBBBBBB),
@@ -40,7 +40,7 @@ struct QIPalette {
     static let dark = QIPalette(
         inputBg: Color(hex: 0x1A1A1A, alpha: 0xEE / 255), inputBorder: Color(r: 30, g: 30, b: 30, a: 0.2),
         inputText: Color(hex: 0xF0F0F0), placeholder: Color(hex: 0x777777), inputShadow: Color(hex: 0x1A1A1A),
-        boardBg: Color(r: 60, g: 60, b: 60, a: 0.6), boardShadow: Color(r: 200, g: 200, b: 200, a: 0.2),
+        boardBg: Color(r: 60, g: 60, b: 60, a: 0.2), boardShadow: Color(r: 200, g: 200, b: 200, a: 0.2),
         capsuleActive: Color(hex: 0xCCCCCC), capsuleSelected: Color(hex: 0x666666), capsuleDefault: Color(hex: 0x1A1A1A),
         textActive: Color(hex: 0x1A1A1A), textSelected: .white, textDefault: Color(hex: 0xBBBBBB),
         markerActive: Color(hex: 0xCCCCCC), markerInactive: Color(hex: 0x444444),

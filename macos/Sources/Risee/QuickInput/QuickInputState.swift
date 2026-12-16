@@ -101,7 +101,7 @@ final class QuickInputState {
             ]
         }
         specs += [
-            CapsuleSpec(id: Self.editId, label: "", kind: .edit, symbol: "gearshape"),
+            CapsuleSpec(id: Self.editId, label: "", kind: .edit, symbol: "wand.and.stars"),
             CapsuleSpec(id: Self.pinId, label: "", kind: .pin, symbol: isPinned ? "pin.fill" : "pin"),
             CapsuleSpec(id: Self.dragId, label: "", kind: .drag, symbol: "hand.raised"),
             CapsuleSpec(id: Self.closeId, label: "", kind: .close, symbol: "xmark"),
@@ -128,7 +128,7 @@ final class QuickInputState {
                 CapsuleSpec(id: Self.langNext, label: "", kind: .languagePage, symbol: "chevron.right")
             ]
         }
-        specs.append(CapsuleSpec(id: Self.langEdit, label: "", kind: .languageEdit, symbol: "gearshape"))
+        specs.append(CapsuleSpec(id: Self.langEdit, label: "", kind: .languageEdit, symbol: "globe"))
         return specs
     }
 
@@ -382,10 +382,10 @@ final class QuickInputState {
         }
     }
 
-    func speakInput() { Speech.shared.speak(value, languageId: detectedInputLanguage) }
+    func speakInput() { Speech.shared.toggle(value, languageId: detectedInputLanguage, id: "quick-input") }
 
     func speakOutput() {
         let text = output.isEmpty ? value : output
-        Speech.shared.speak(text, languageId: activeLanguage ?? model.config.nativeLanguage)
+        Speech.shared.toggle(text, languageId: activeLanguage ?? model.config.nativeLanguage, id: "quick-output")
     }
 }

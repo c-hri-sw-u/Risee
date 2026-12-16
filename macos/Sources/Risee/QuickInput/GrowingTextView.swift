@@ -4,31 +4,26 @@ import AppKit
 final class KeyTextView: NSTextView {
     var onKey: ((NSEvent) -> Bool)?
     var onBlur: (() -> Void)?
-    /// Called when an input method starts or stops composing. That text is on screen but is not
-    /// reported as a text change until it is committed.
-    var onComposing: ((Bool) -> Void)?
-    private var wasComposing = false
+    var placeholder = "" { didSet { if placeholder != oldValue { needsDisplay = true } } }
+    var placeholderColor = NSColor.placeholderTextColor
 
-    private func reportComposing() {
-        let composing = hasMarkedText()
-        guard composing != wasComposing else { return }
-        wasComposing = composing
-        onComposing?(composing)
+    /// Drawn by the same layout as the text, so the line does not move when typing starts.
+    /// `string` includes what an input method is composing, so the placeholder hides for that too.
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard string.isEmpty, !placeholder.isEmpty, let width = textContainer?.size.width else { return }
+        let layout = LineLayout(placeholder, color: placeholderColor, width: width)
+        layout.manager.drawGlyphs(forGlyphRange: layout.manager.glyphRange(for: layout.container), at: textContainerOrigin)
     }
 
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
         super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
-        reportComposing()
+        needsDisplay = true
     }
 
-    override func unmarkText() {
-        super.unmarkText()
-        reportComposing()
-    }
-
-    override func insertText(_ string: Any, replacementRange: NSRange) {
-        super.insertText(string, replacementRange: replacementRange)
-        reportComposing()
+    override func didChangeText() {
+        super.didChangeText()
+        needsDisplay = true
     }
 
     override func keyDown(with event: NSEvent) {
@@ -49,12 +44,12 @@ struct GrowingTextView: NSViewRepresentable {
     @Binding var text: String
     @Binding var height: CGFloat
     var textColor: NSColor
-    var font: NSFont = .systemFont(ofSize: 14)
     var focusToken: Int = 0
     var selectAllOnFocus: Bool = false
+    var placeholder = ""
+    var placeholderColor = NSColor.placeholderTextColor
     var onKey: ((NSEvent) -> Bool)? = nil
     var onBlur: (() -> Void)? = nil
-    var onComposing: ((Bool) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -66,11 +61,14 @@ struct GrowingTextView: NSViewRepresentable {
         scroll.borderType = .noBorder
         scroll.autohidesScrollers = true
 
-        let tv = KeyTextView()
+        let tv = KeyTextView(usingTextLayoutManager: false)   // LineLayout needs NSLayoutManager
+        tv.layoutManager?.delegate = FixedLines.shared
         tv.isRichText = false
         tv.allowsUndo = true
         tv.drawsBackground = false
-        tv.font = font
+        tv.font = LineLayout.font
+        tv.defaultParagraphStyle = LineLayout.paragraph
+        tv.typingAttributes = LineLayout.attributes(color: textColor)
         tv.textColor = textColor
         tv.insertionPointColor = textColor
         tv.textContainerInset = NSSize(width: 0, height: BoxMetrics.verticalInset)
@@ -94,11 +92,13 @@ struct GrowingTextView: NSViewRepresentable {
         guard let tv = context.coordinator.textView else { return }
         tv.onKey = onKey
         tv.onBlur = onBlur
-        tv.onComposing = onComposing
+        tv.placeholderColor = placeholderColor
+        tv.placeholder = placeholder
         tv.textColor = textColor
         tv.insertionPointColor = textColor
         if tv.string != text, !tv.hasMarkedText() {
             tv.string = text
+            tv.needsDisplay = true
         }
         context.coordinator.measure()
         if context.coordinator.lastFocusToken != focusToken {
@@ -125,7 +125,7 @@ struct GrowingTextView: NSViewRepresentable {
 
         func measure() {
             guard let tv = textView else { return }
-            let h = BoxMetrics.height(of: tv.string, font: parent.font)
+            let h = BoxMetrics.height(of: tv.string)
             if abs(h - parent.height) > 0.5 {
                 DispatchQueue.main.async { self.parent.height = h }
             }
@@ -139,29 +139,71 @@ struct GrowingTextView: NSViewRepresentable {
 /// that back into the height: some texts wrap to 3 lines when narrow (→ tall) but 2 when wide
 /// (→ short), and the box flipped between the two forever. Here the narrow width alone decides.
 enum BoxMetrics {
-    static let verticalInset: CGFloat = 10
+    static let verticalInset: CGFloat = (QI.minBoxHeight - LineLayout.lineHeight) / 2
     static let leadingPadding: CGFloat = 16
     static let tallThreshold: CGFloat = 65
 
     static func isTall(_ height: CGFloat) -> Bool { height > tallThreshold }
     static func trailingPadding(tall: Bool) -> CGFloat { tall ? 48 : 80 }
 
-    static func height(of text: String, font: NSFont) -> CGFloat {
-        let narrow = naturalHeight(of: text, font: font, tall: false)
+    static func height(of text: String) -> CGFloat {
+        let narrow = naturalHeight(of: text, tall: false)
         guard isTall(narrow) else { return max(QI.minBoxHeight, narrow) }
-        let wide = naturalHeight(of: text, font: font, tall: true)
+        let wide = naturalHeight(of: text, tall: true)
         return min(max(wide, tallThreshold + 1), QI.maxBoxHeight)
     }
 
-    private static func naturalHeight(of text: String, font: NSFont, tall: Bool) -> CGFloat {
+    private static func naturalHeight(of text: String, tall: Bool) -> CGFloat {
         let width = QI.frameWidth - leadingPadding - trailingPadding(tall: tall)
-        let storage = NSTextStorage(string: text, attributes: [.font: font])
-        let container = NSTextContainer(size: NSSize(width: width, height: .greatestFiniteMagnitude))
+        let layout = LineLayout(text.isEmpty ? " " : text, width: width)
+        layout.manager.ensureLayout(for: layout.container)
+        return (layout.manager.usedRect(for: layout.container).height + verticalInset * 2).rounded(.up)
+    }
+}
+
+/// Text laid out the way the boxes show it: every line equally tall. Left alone, a line grows when
+/// it holds Chinese or emoji, because those come from a taller fallback font.
+struct LineLayout {
+    static let font = NSFont.systemFont(ofSize: 14)
+    static let lineHeight: CGFloat = 20
+    /// Distance from the top of a line to its baseline, with the font centred in the line.
+    static let baseline = ((lineHeight + font.ascender + font.descender) / 2).rounded()
+    static let paragraph: NSParagraphStyle = {
+        let p = NSMutableParagraphStyle()
+        p.minimumLineHeight = lineHeight
+        p.maximumLineHeight = lineHeight
+        return p
+    }()
+
+    static func attributes(color: NSColor) -> [NSAttributedString.Key: Any] {
+        [.font: font, .paragraphStyle: paragraph, .foregroundColor: color]
+    }
+
+    let storage: NSTextStorage   // owns the layout manager
+    let manager = NSLayoutManager()
+    let container: NSTextContainer
+
+    init(_ text: String, color: NSColor = .textColor, width: CGFloat) {
+        storage = NSTextStorage(string: text, attributes: Self.attributes(color: color))
+        container = NSTextContainer(size: NSSize(width: width, height: .greatestFiniteMagnitude))
         container.lineFragmentPadding = 0
-        let layout = NSLayoutManager()
-        layout.addTextContainer(container)
-        storage.addLayoutManager(layout)
-        layout.ensureLayout(for: container)
-        return (layout.usedRect(for: container).height + verticalInset * 2 + 6).rounded(.up)
+        manager.delegate = FixedLines.shared
+        manager.addTextContainer(container)
+        storage.addLayoutManager(manager)
+    }
+}
+
+final class FixedLines: NSObject, NSLayoutManagerDelegate {
+    static let shared = FixedLines()
+
+    func layoutManager(_ layoutManager: NSLayoutManager,
+                       shouldSetLineFragmentRect lineFragmentRect: UnsafeMutablePointer<NSRect>,
+                       lineFragmentUsedRect: UnsafeMutablePointer<NSRect>,
+                       baselineOffset: UnsafeMutablePointer<CGFloat>,
+                       in textContainer: NSTextContainer, forGlyphRange glyphRange: NSRange) -> Bool {
+        lineFragmentRect.pointee.size.height = LineLayout.lineHeight
+        lineFragmentUsedRect.pointee.size.height = LineLayout.lineHeight
+        baselineOffset.pointee = LineLayout.baseline
+        return true
     }
 }

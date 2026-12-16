@@ -62,7 +62,9 @@ struct HistoryView: View {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(e.output, forType: .string)
                     }
-                    Button("Speak Result") { Speech.shared.speak(e.output, languageId: e.outputLanguage) }
+                    Button(Speech.shared.playingId == "history-\(e.id)" ? "Stop Speaking" : "Speak Result") {
+                        Speech.shared.toggle(e.output, languageId: e.outputLanguage, id: "history-\(e.id)")
+                    }
                     Divider()
                     if showTrash {
                         Button("Restore") { model.restoreHistory(id: e.id) }

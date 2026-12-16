@@ -38,6 +38,9 @@ struct CapsuleView: View, Animatable {
     let glow: Color
     /// Flip text when it sits on the bottom edge so it reads upright.
     let autoFlip: Bool
+    var chain: Color = .clear
+    var joinsBefore = false   // melts into the chain on that side
+    var joinsAfter = false
 
     var animatableData: AnimatablePair<CGFloat, CGFloat> {
         get { AnimatablePair(start, length) }
@@ -46,12 +49,15 @@ struct CapsuleView: View, Animatable {
 
     var body: some View {
         Canvas { ctx, _ in
-            let dashStart = start + QI.capsuleHeight / 2
-            let dashLength = max(0, length - QI.capsuleHeight)
             var stroke = ctx
             stroke.addFilter(.shadow(color: glow, radius: 2))
-            stroke.stroke(ring.subpath(from: dashStart, length: max(dashLength, 0.01)), with: .color(fill),
-                          style: StrokeStyle(lineWidth: QI.capsuleHeight, lineCap: .round, lineJoin: .round))
+            // The flares keep the chain's colour, so a highlighted capsule stays a clean pill on top.
+            if joinsBefore || joinsAfter {
+                ctx.fill(ring.fusedCapsule(start: start, length: length, joinsBefore: joinsBefore, joinsAfter: joinsAfter),
+                         with: .color(chain))
+            }
+            stroke.fill(ring.fusedCapsule(start: start, length: length, joinsBefore: false, joinsAfter: false),
+                        with: .color(fill))
 
             let center = start + length / 2
             let flip = autoFlip && PathText.isOnBottom(ring: ring, offset: center)

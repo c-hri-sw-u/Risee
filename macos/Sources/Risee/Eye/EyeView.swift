@@ -63,7 +63,7 @@ struct EyeView: View {
         let t = threshold
         let pid = currentProcessId
         return model.history.filter { e in
-            e.deletedAt == nil && e.input.utf16.count < t && e.output.utf16.count < t
+            e.deletedAt == nil && e.input.utf16.count <= t && e.output.utf16.count <= t
                 && (pid == nil || e.processId == pid)
         }
     }
@@ -173,7 +173,7 @@ struct EyeView: View {
                     PillButton(symbol: "minus", help: "Shorter texts only", hover: p.hover, disabled: threshold <= 10) {
                         if let pid = currentProcessId { model.config.processThresholds[pid] = max(10, threshold - 10) }
                     }
-                    PillLabel(symbol: "textformat.size", text: "\(threshold)").help("Longest text shown, in characters")
+                    PillLabel(symbol: "ruler", text: "≤\(threshold)").help("Show entries up to \(threshold) characters long")
                     PillButton(symbol: "plus", help: "Allow longer texts", hover: p.hover) {
                         if let pid = currentProcessId { model.config.processThresholds[pid] = threshold + 10 }
                     }
@@ -249,11 +249,12 @@ struct EyeView: View {
             row(left: left) {
                 EntryCard(text: item.input, index: index + 1, blurred: inLang == native, palette: p,
                           hovers: $interactiveHovers, zone: "in-\(item.id)")
-                ActionIcon(symbol: "speaker.wave.2", bg: p.actionBg, fg: p.actionText, hover: p.hover) {
-                    Speech.shared.speak(item.input, languageId: inLang)
+                ActionIcon(symbol: "speaker.wave.2", speechId: "in-\(item.id)", bg: p.actionBg, fg: p.actionText, hover: p.hover) {
+                    Speech.shared.toggle(item.input, languageId: inLang, id: "in-\(item.id)")
                 }
                 .modifier(interactive("speak-in-\(item.id)"))
                 ActionIcon(symbol: "trash", bg: p.actionBgSecondary, fg: p.actionText, hover: p.hover) {
+                    if ["in-\(item.id)", "out-\(item.id)"].contains(Speech.shared.playingId) { Speech.shared.stop() }
                     model.trashHistory(id: item.id)
                 }
                 .modifier(interactive("trash-\(item.id)"))
@@ -261,8 +262,8 @@ struct EyeView: View {
             row(left: left) {
                 EntryCard(text: item.output, index: index + 1, blurred: outLang == native, palette: p,
                           hovers: $interactiveHovers, zone: "out-\(item.id)")
-                ActionIcon(symbol: "speaker.wave.2", bg: p.actionBg, fg: p.actionText, hover: p.hover) {
-                    Speech.shared.speak(item.output, languageId: outLang)
+                ActionIcon(symbol: "speaker.wave.2", speechId: "out-\(item.id)", bg: p.actionBg, fg: p.actionText, hover: p.hover) {
+                    Speech.shared.toggle(item.output, languageId: outLang, id: "out-\(item.id)")
                 }
                 .modifier(interactive("speak-out-\(item.id)"))
             }
@@ -311,7 +312,7 @@ private struct PillLabel: View {
     let text: String
     var body: some View {
         HStack(spacing: 4) {
-            Image(systemName: symbol).font(.system(size: 10, weight: .semibold))
+            Image(systemName: symbol).font(.system(size: 11, weight: .medium))
             Text(text)
         }
         .fixedSize()
@@ -336,7 +337,7 @@ private struct PillButton: View {
                     Image(systemName: symbol).font(.system(size: 9, weight: .bold)).frame(width: 8, height: 15)
                 }
             }
-                .padding(.horizontal, title == nil ? 7 : 8).padding(.vertical, 2)
+                .padding(.horizontal, title == nil ? 5 : 8).padding(.vertical, 2)
                 .background(Capsule().fill(isHover && !disabled ? hover : .clear))
                 .contentShape(Capsule())
         }
@@ -351,6 +352,7 @@ private struct PillButton: View {
 
 private struct ActionIcon: View {
     let symbol: String
+    var speechId: String? = nil
     let bg: Color
     let fg: Color
     let hover: Color
@@ -359,7 +361,9 @@ private struct ActionIcon: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
+            Group {
+                if let speechId { SpeakSymbol(id: speechId, hovering: isHover) } else { Image(systemName: symbol) }
+            }
                 .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(fg)
                 .frame(width: 24, height: 24)
