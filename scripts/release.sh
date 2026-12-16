@@ -42,6 +42,7 @@ DMG="$OUT/Risee-$VERSION.dmg"
 
 echo "▸ Building Risee $VERSION, signed with $IDENTITY (hardened runtime)"
 RISEE_SIGN_IDENTITY="$IDENTITY" ./scripts/build-app.sh >/dev/null
+[ -f "$APP/Contents/Resources/Assets.car" ] || { echo "The app has no compiled icon: Xcode 26 or later is needed." >&2; exit 1; }
 
 rm -rf build/release; mkdir -p "$OUT"
 zip_app() { rm -f "$ZIP"; ditto -c -k --keepParent "$APP" "$ZIP"; }
@@ -62,8 +63,8 @@ if [ -z "$DMGBUILD" ]; then
   DMGBUILD=build/venv/bin/dmgbuild
 fi
 BG=$(mktemp -d)
-swift scripts/make-icon.swift dmg "$BG/bg.png" 1
-swift scripts/make-icon.swift dmg "$BG/bg@2x.png" 2
+swift scripts/make-dmg-background.swift "$BG/bg.png" 1
+swift scripts/make-dmg-background.swift "$BG/bg@2x.png" 2
 tiffutil -cathidpicheck "$BG/bg.png" "$BG/bg@2x.png" -out "$BG/bg.tiff" >/dev/null
 "$DMGBUILD" -s scripts/dmg-settings.py -D app="$APP" -D background="$BG/bg.tiff" "Risee $VERSION" "$DMG" >/dev/null
 rm -rf "$BG"

@@ -16,6 +16,15 @@ rm -rf .build/Risee.app
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Frameworks" "$APP/Contents/Resources/Licenses"
 cp "$BIN_DIR/Risee" "$APP/Contents/MacOS/Risee"
 cp Resources/*.png Resources/AppIcon.icns "$APP/Contents/Resources/"
+# The app icon, made in Icon Composer. Xcode before 26 can't compile it: the app then has only the .icns
+ICONS=$(mktemp -d)
+if xcrun actool Resources/AppIcon.icon --compile "$ICONS" --app-icon AppIcon --platform macosx \
+     --minimum-deployment-target 14.0 --target-device mac --output-partial-info-plist "$ICONS/partial.plist" >/dev/null 2>&1 \
+   && [[ -f "$ICONS/Assets.car" && -f "$ICONS/AppIcon.icns" ]]; then
+  cp "$ICONS/Assets.car" "$ICONS/AppIcon.icns" "$APP/Contents/Resources/"
+else
+  echo "Using the plain .icns icon: this Xcode can't compile AppIcon.icon"
+fi
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/Sparkle-LICENSE.txt "$APP/Contents/Resources/Licenses/"
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- Risee has its own icon back: the two hand-drawn eyes.
+
 ## 1.0.0
 
 The first native version of Risee, rewritten in Swift for macOS 14 or later.

@@ -1,6 +1,6 @@
 # The DMG window, for dmgbuild (https://github.com/dmgbuild/dmgbuild), which scripts/release.sh runs:
 #   dmgbuild -s scripts/dmg-settings.py -D app=.build/Risee.app -D background=bg.tiff "Risee" out.dmg
-# The background is drawn by scripts/make-icon.swift (dmg); the icon positions here match its arrow.
+# The background is drawn by scripts/make-dmg-background.swift; the icon positions here match its arrow.
 import os.path
 
 app = defines["app"]

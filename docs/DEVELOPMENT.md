@@ -4,7 +4,7 @@
 
 `./scripts/build-app.sh` builds `.build/Risee.app`; `--open` also launches it. It signs with the Developer ID certificate in your keychain, so macOS keeps the Accessibility permission from one build to the next. Without a certificate it signs ad hoc, and macOS asks again after each build.
 
-The app icon and the DMG background are drawn by `scripts/make-icon.swift`.
+The app icon is `Resources/AppIcon.icon`, made in Icon Composer. Compiling it needs Xcode 26 or later; older versions build with the plain `AppIcon.icns`. The DMG background is drawn by `scripts/make-dmg-background.swift`.
 
 ## Once, before the first release
 
