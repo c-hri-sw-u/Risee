@@ -1,3 +1,10 @@
 .build/
 build/
 .swiftpm/
+
+# Local secrets and macOS clutter
+.env
+.env.*
+.DS_Store
+*.p12
+*.pem
