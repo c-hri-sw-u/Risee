@@ -2,6 +2,7 @@
 <h1 align="center">Risee</h1>
 <p align="center"><b>Read and write in any language, right where you are.</b><br>A Mac menu bar app: select text anywhere, press <kbd>⇧</kbd><kbd>⌥</kbd><kbd>Space</kbd>, and translate, polish or answer it.</p>
 <p align="center">
+  <a href="https://gochris.work/Risee/"><b>Website</b></a> &nbsp;·&nbsp;
   <a href="https://github.com/c-hri-sw-u/Risee/releases/latest"><b>Download for Mac</b></a> &nbsp;·&nbsp;
   <a href="CHANGELOG.md"><b>What’s new</b></a>
 </p>
