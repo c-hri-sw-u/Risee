@@ -227,7 +227,7 @@ final class SelectionBubble {
         let id = AppModel.shared.addHistory(
             processId: processId, input: pair.input, output: pair.output,
             inputLanguage: owner.language(of: pair.input, on: .input),
-            outputLanguage: owner.language(of: pair.output, on: .output))
+            outputLanguage: owner.language(of: pair.output, on: .output), fromSelection: true)
         entryId = id
         updateLink { $0.entryId = id }
     }
@@ -298,7 +298,7 @@ struct SelectionBubbleView: View {
             if bubble.canMatch {
                 let on: Bool = { if case .found = match { return true } else { return false } }()
                 BubbleButton(palette: palette, isOn: on, help: help(match)) { bubble.toggleMatch() } label: {
-                    if match == .loading { Spinner() } else { Image(systemName: "text.magnifyingglass") }
+                    if match == .loading { Spinner() } else { Image(systemName: "sparkle.magnifyingglass") }
                 }
                 if let note = Self.note(match) {
                     Text(note).font(Font(Self.font)).foregroundStyle(palette.textActive.opacity(0.75))

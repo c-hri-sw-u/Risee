@@ -160,6 +160,8 @@ struct HistoryEntry: Codable, Identifiable, Hashable {
     var createdAt: Double          // ms since epoch (same unit as the Electron app)
     var deletedAt: Double?
     var editedAt: Double?
+    /// Saved by hand from a selection in the quick panel. Missing in older files.
+    var savedFromSelection: Bool?
     // Languages the user picked by hand. Detection never changes these.
     var pickedInputLanguage: String?
     var pickedOutputLanguage: String?

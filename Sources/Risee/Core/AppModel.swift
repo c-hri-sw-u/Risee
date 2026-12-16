@@ -42,11 +42,12 @@ final class AppModel {
 
     @discardableResult
     func addHistory(processId: String, input: String, output: String,
-                    inputLanguage: String?, outputLanguage: String?) -> String {
+                    inputLanguage: String?, outputLanguage: String?, fromSelection: Bool = false) -> String {
         let entry = HistoryEntry(id: UUID().uuidString.lowercased(), processId: processId,
                                  input: input, output: output,
                                  inputLanguage: inputLanguage, outputLanguage: outputLanguage,
-                                 createdAt: Date().timeIntervalSince1970 * 1000)
+                                 createdAt: Date().timeIntervalSince1970 * 1000,
+                                 savedFromSelection: fromSelection ? true : nil)
         history.insert(entry, at: 0)
         return entry.id
     }

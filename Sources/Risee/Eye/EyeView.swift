@@ -317,7 +317,7 @@ struct EyeView: View {
 
     private func half(_ text: String, language: String?, zone: String, of item: HistoryEntry, index: Int, hasTrash: Bool) -> some View {
         row(left: state.isLeftSide) {
-            EntryCard(text: text, index: index + 1,
+            EntryCard(text: text, index: index + 1, isSaved: hasTrash && item.savedFromSelection == true,
                       blurred: model.config.eyeBlursNative && language == model.config.nativeLanguage, palette: p,
                       hovers: $interactiveHovers, zone: zone)
             ActionIcon(symbol: "speaker.wave.2", speechId: zone, bg: p.actionBg, fg: p.actionText, hover: p.hover) {
@@ -444,6 +444,7 @@ private struct ActionIcon: View {
 private struct EntryCard: View {
     let text: String
     let index: Int
+    let isSaved: Bool
     let blurred: Bool
     fileprivate let palette: EyePalette
     @Binding var hovers: Set<String>
@@ -456,6 +457,12 @@ private struct EntryCard: View {
                 .font(.system(size: 8, weight: .medium))
                 .foregroundStyle(palette.index)
                 .padding(.top, 3)
+            if isSaved {
+                Image(systemName: "bookmark.fill").font(.system(size: 7))
+                    .foregroundStyle(palette.index)
+                    .padding(.top, 4)
+                    .accessibilityLabel("Saved from selection")
+            }
             Text(text)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(palette.cardText)

@@ -15,6 +15,10 @@ struct HistoryRow: View {
                 Text("\(action?.icon ?? "") \(action?.name ?? entry.processId)").foregroundStyle(.secondary)
                 Text(Date(timeIntervalSince1970: entry.createdAt / 1000), format: .relative(presentation: .named))
                     .foregroundStyle(.tertiary)
+                if entry.savedFromSelection == true {
+                    Image(systemName: "bookmark.fill").foregroundStyle(Color.accentColor)
+                        .help("Saved from selection").accessibilityLabel("Saved from selection")
+                }
                 Spacer()
                 if inTrash {
                     RowButton(symbol: "arrow.uturn.backward", help: "Restore") { model.restoreHistory(id: entry.id) }

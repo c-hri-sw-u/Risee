@@ -43,7 +43,7 @@ struct HistoryView: View {
     private var entries: [HistoryEntry] {
         model.history.filter { e in
             (showTrash ? e.deletedAt != nil : e.deletedAt == nil)
-                && (filter == "__all__" || e.processId == filter)
+                && (filter == "__all__" || (filter == "__saved__" ? e.savedFromSelection == true : e.processId == filter))
                 && (search.isEmpty || e.input.localizedCaseInsensitiveContains(search)
                     || e.output.localizedCaseInsensitiveContains(search))
         }
@@ -93,6 +93,8 @@ struct HistoryView: View {
             ToolbarItem {
                 Picker("Action", selection: $filter) {
                     Text("All Actions").tag("__all__")
+                    Text("Saved from Selection").tag("__saved__")
+                    Divider()
                     ForEach(model.actions) { Text("\($0.icon ?? "") \($0.name)").tag($0.id) }
                 }
             }
