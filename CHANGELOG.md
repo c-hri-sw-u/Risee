@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.3
 
 - **Select a word or phrase in the quick panel** and a small bubble appears. It highlights the matching part in the other box, reads the selection aloud and adds it to History. It stays open, so you can do all three in a row. Select the same words again, or the part that matched them, and they are still highlighted and saved. The highlight works for every action, not only translations, and needs an API key.
 - Entries saved from a selection have a bookmark in History and in the eye panel, and History can show only those.
