@@ -263,5 +263,6 @@ struct AppConfig: Codable {
         provider = (try? c.decode(ProviderSettings.self, forKey: .provider)) ?? d.provider
         if provider.model.isEmpty || provider.model == provider.kind.retiredDefault { provider.model = provider.kind.defaultModel }
         speech = (try? c.decode(SpeechSettings.self, forKey: .speech)) ?? d.speech
+        speech.systemVoices = speech.systemVoices.filter { !SystemVoices.isNovelty($0.value) }
     }
 }

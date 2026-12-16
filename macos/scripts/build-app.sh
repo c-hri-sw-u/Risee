@@ -39,8 +39,18 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# Ad-hoc sign so macOS keeps Accessibility permission between launches of the same build.
-codesign --force --deep --sign - "$APP" >/dev/null
+# Sign with a Developer ID, so that macOS keeps the Accessibility permission between builds.
+# RISEE_SIGN_IDENTITY picks another identity; "-" signs without one, as does a Mac that has none.
+IDENTITY=${RISEE_SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null \
+  | awk '/"Developer ID Application:/ { print $2; exit }' || true)}
+if [[ -n "$IDENTITY" && "$IDENTITY" != "-" ]]; then
+  codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP"
+  echo "Signed with a Developer ID"
+else
+  codesign --force --sign - "$APP"
+  echo "Signed ad hoc: macOS will ask for the Accessibility permission again after each build"
+fi
+codesign --verify --strict "$APP"
 echo "Built $APP ($(du -sh "$APP" | cut -f1))"
 
 if [[ "${1:-}" == "--open" ]]; then

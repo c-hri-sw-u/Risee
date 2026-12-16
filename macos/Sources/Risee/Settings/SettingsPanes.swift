@@ -203,6 +203,7 @@ struct APIKeysPane: View {
 private struct ReadAloudForm: View {
     private var model: AppModel { .shared }
     @State private var keyDraft = ""
+    @State private var voicesVersion = 0
 
     private var languages: [String] {
         var seen = Set<String>()
@@ -256,27 +257,43 @@ private struct ReadAloudForm: View {
                 Text("Voices")
             } footer: {
                 if !cloud {
-                    Text("More natural voices can be downloaded in System Settings → Accessibility.")
-                        .foregroundStyle(.secondary)
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Voices marked Enhanced or Premium sound the most natural. Download them in System Settings → Accessibility, with the spoken content settings.")
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Open Accessibility…") {
+                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Accessibility-Settings.extension")!)
+                        }
+                    }
                 }
             }
         }
         .formStyle(.grouped)
         .onAppear { keyDraft = Keychain.key(account: Keychain.googleSpeech) ?? "" }
+        .onReceive(NotificationCenter.default.publisher(for: AVSpeechSynthesizer.availableVoicesDidChangeNotification)
+            .receive(on: DispatchQueue.main)) { _ in voicesVersion += 1 }
         .onChange(of: model.config.speech) { _, _ in Speech.shared.stop(); Speech.shared.clearError() }
     }
 
+    @ViewBuilder
     private func voicePicker(_ id: String) -> some View {
+        let voices = SystemVoices.list(for: Language.find(id)?.speechCode ?? "en-US")
+        let natural = voices.filter { !SystemVoices.isRobotic($0.identifier) }
+        let robotic = voices.filter { SystemVoices.isRobotic($0.identifier) }
         Picker("Voice", selection: Binding<String?>(
             get: { model.config.speech.systemVoices[id] },
             set: { model.config.speech.systemVoices[id] = $0 })) {
-            Text("Automatic").tag(String?.none)
+            Text(voices.first.map { "Automatic: \($0.name)" } ?? "No voice installed").tag(String?.none)
             Divider()
-            ForEach(Speech.voices(for: Language.find(id)?.speechCode ?? "en-US"), id: \.identifier) { v in
-                Text(Self.title(v)).tag(String?.some(v.identifier))
+            ForEach(natural, id: \.identifier) { Text(Self.title($0)).tag(String?.some($0.identifier)) }
+            if !robotic.isEmpty {
+                Section("Robotic") {
+                    ForEach(robotic, id: \.identifier) { Text(Self.title($0)).tag(String?.some($0.identifier)) }
+                }
             }
         }
         .labelsHidden().fixedSize()
+        .id(voicesVersion)
     }
 
     private static func title(_ v: AVSpeechSynthesisVoice) -> String {

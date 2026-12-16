@@ -113,26 +113,13 @@ final class Speech: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         let chosen = languageId.flatMap { AppModel.shared.config.speech.systemVoices[$0] }
         let code = Language.find(languageId)?.speechCode
             ?? NLLanguageRecognizer.dominantLanguage(for: text)?.rawValue
-        if let chosen, let voice = AVSpeechSynthesisVoice(identifier: chosen) {
+        if let chosen, !SystemVoices.isNovelty(chosen), let voice = AVSpeechSynthesisVoice(identifier: chosen) {
             utterance.voice = voice
-        } else if let code, let voice = Self.voices(for: code).first ?? AVSpeechSynthesisVoice(language: code) {
+        } else if let code, let voice = SystemVoices.list(for: code).first ?? AVSpeechSynthesisVoice(language: code) {
             utterance.voice = voice
         }
         current = ObjectIdentifier(utterance)
         synth.speak(utterance)
-    }
-
-    /// Installed voices for a language, best first: exact region, then quality.
-    static func voices(for code: String) -> [AVSpeechSynthesisVoice] {
-        let language = code.split(separator: "-").first.map(String.init) ?? code
-        return AVSpeechSynthesisVoice.speechVoices()
-            .filter { $0.language == code || $0.language.hasPrefix(language + "-") }
-            .sorted { a, b in
-                let ae = a.language == code, be = b.language == code
-                if ae != be { return ae }
-                if a.quality != b.quality { return a.quality.rawValue > b.quality.rawValue }
-                return a.name < b.name
-            }
     }
 }
 
