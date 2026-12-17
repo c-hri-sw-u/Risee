@@ -79,6 +79,8 @@ struct QuickInputView: View {
                 RingStrokeView(ring: pRing, start: b.start, length: b.length, lineWidth: QI.chainWidth, color: p.chain)
             }
 
+            if let demo = state.demo, state.result == nil { TourPulse(path: demoTarget(demo, layout)) }
+
             ForEach(layout.processes) { cap in
                 let colors = processColors(cap, p)
                 CapsuleView(ring: pRing, start: cap.start, length: cap.length, spec: cap.spec,
@@ -114,6 +116,21 @@ struct QuickInputView: View {
         .animation(.easeOut(duration: 0.22), value: animationKey(layout))
         .animation(.easeInOut(duration: 0.3), value: showLanguages)
         .onChange(of: animationKey(layout)) { _, _ in state.ensureLanguageSelection() }
+    }
+
+    /// The capsule the tour asks for.
+    private func demoTarget(_ demo: Demo, _ layout: QuickInputState.Layout) -> Path {
+        if state.activeProcessId == nil {
+            return layout.processes.first { $0.id == demo.actionId }.map { middle($0, layout.processRing) } ?? Path()
+        }
+        guard state.activeLanguage == nil else { return Path() }   // on its way
+        return layout.languages.first { $0.id == demo.languages[0] }.map { middle($0, layout.languageRing) } ?? Path()
+    }
+
+    /// The line a capsule is drawn along, without its round ends.
+    private func middle(_ cap: LaidCapsule, _ ring: RingGeometry) -> Path {
+        let end = QI.capsuleHeight / 2
+        return ring.subpath(from: cap.start + end, length: max(cap.length - 2 * end, 1))
     }
 
     private var outputTop: CGFloat { QI.frameOrigin.y + state.inputHeight + QI.outputGap }
@@ -237,7 +254,7 @@ struct QuickInputView: View {
                 onKey: handleKey,
                 onSpeak: { state.speakInput() },
                 onCopy: { state.copy(state.value, input: true) },
-                onBlur: nil, side: .input, bubble: state.bubble)
+                onBlur: nil, side: .input, bubble: state.bubble, isEditable: state.demo == nil)
     }
 
     private func outputBox(_ p: QIPalette) -> some View {
@@ -251,7 +268,7 @@ struct QuickInputView: View {
                 },
                 onSpeak: { state.speakOutput() },
                 onCopy: { state.copy(state.output, input: false) },
-                onBlur: { state.commitOutputEdit() }, side: .output, bubble: state.bubble)
+                onBlur: { state.commitOutputEdit() }, side: .output, bubble: state.bubble, isEditable: state.demo == nil)
     }
 
     private func handleKey(_ event: NSEvent) -> Bool {
@@ -286,6 +303,7 @@ private struct TextBox: View {
     let onBlur: (() -> Void)?
     let side: TextSide
     let bubble: SelectionBubble
+    let isEditable: Bool
     @State private var hidden = HiddenText()
 
     var body: some View {
@@ -301,7 +319,7 @@ private struct TextBox: View {
                             focusToken: focusToken, selectAllOnFocus: selectAllOnFocus,
                             placeholder: placeholder ?? "", placeholderColor: NSColor(palette.placeholder),
                             onKey: onKey, onBlur: onBlur,
-                            side: side, highlights: bubble.highlights(in: side), dropsSelection: bubble.isStale(side),
+                            isEditable: isEditable, side: side, highlights: bubble.highlights(in: side), dropsSelection: bubble.isStale(side),
                             onSelect: { bubble.select($0) },
                             onScrollSelection: { if bubble.selection != nil { bubble.select($0) } })
                 .mask(ScrollFade(hidden: hidden))

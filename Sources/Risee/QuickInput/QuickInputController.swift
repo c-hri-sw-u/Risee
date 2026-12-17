@@ -38,9 +38,15 @@ final class QuickInputController: NSObject, NSWindowDelegate {
 
     var openSettings: (String) -> Void = { _ in }
 
+    /// Called when the panel is closed during the tour.
+    var onDemoClosed: () -> Void = {}
+
     override init() {
         super.init()
-        state.onHide = { [weak self] in self?.hide() }
+        state.onHide = { [weak self] in
+            guard let self else { return }
+            if self.state.demo != nil { self.onDemoClosed() } else { self.hide() }
+        }
         state.onPinChange = { [weak self] pinned in
             guard let self, let panel = self.panel, !pinned, !panel.isKeyWindow else { return }
             self.hide()
@@ -83,11 +89,42 @@ final class QuickInputController: NSObject, NSWindowDelegate {
     }
 
     func toggleAtCursor(autoCopy: Bool) {
+        guard state.demo == nil else { return }
         if let panel, panel.isVisible, panel.isKeyWindow { hide(); return }
         showAtCursor(autoCopy: autoCopy)
     }
 
+    // MARK: Tour
+
+    var frame: NSRect? { panel?.frame }
+
+    /// Opens in the middle of the screen with the tour's text.
+    func show(_ demo: Demo) {
+        let panel = self.panel ?? makePanel()
+        state.startDemo(demo)
+        applyHeight()
+        let area = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? .zero
+        let top = min(area.midY + 220, area.maxY)   // there is room below for the result
+        panel.setFrameTopLeftPoint(NSPoint(x: area.midX - panel.frame.width / 2, y: top))
+        panel.makeKeyAndOrderFront(nil)
+        state.isOpen = true
+    }
+
+    /// Selects words in the result, as the user would.
+    func selectInOutput(_ range: NSRange) {
+        guard let content = panel?.contentView else { return }
+        func find(_ view: NSView) -> KeyTextView? {
+            if let tv = view as? KeyTextView, tv.string == state.output { return tv }
+            for v in view.subviews { if let hit = find(v) { return hit } }
+            return nil
+        }
+        guard let tv = find(content) else { return }
+        panel?.makeFirstResponder(tv)
+        tv.setSelectedRange(range)
+    }
+
     func showAtCursor(autoCopy: Bool) {
+        guard state.demo == nil else { return }
         Task { @MainActor in
             let clipboard = NSPasteboard.general.string(forType: .string) ?? ""
             var text = ""
@@ -116,6 +153,6 @@ final class QuickInputController: NSObject, NSWindowDelegate {
     // MARK: NSWindowDelegate
 
     func windowDidResignKey(_ notification: Notification) {
-        if !state.isPinned { hide() }
+        if !state.isPinned, state.demo == nil { hide() }
     }
 }

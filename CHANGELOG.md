@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.4
+
+- **A welcome for new users.** Risee asks what you will use it for and which languages you need, and says where your data is. Then a short tour with sample text goes through translating, highlighting matching words, saving them and finding them in History. It needs no key and sends nothing. The last page helps with the two things to set up: Accessibility and an API key. See it again from Settings → General.
+- Without an API key, the menu has Finish Setting Up, and Settings no longer opens by itself at every start.
+
 ## 1.0.3
 
 - **Select a word or phrase in the quick panel** and a small bubble appears. It highlights the matching part in the other box, reads the selection aloud and adds it to History. It stays open, so you can do all three in a row. Select the same words again, or the part that matched them, and they are still highlighted and saved. The highlight works for every action, not only translations, and needs an API key.

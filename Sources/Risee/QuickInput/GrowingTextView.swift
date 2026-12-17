@@ -111,6 +111,7 @@ struct GrowingTextView: NSViewRepresentable {
     var placeholderColor = NSColor.placeholderTextColor
     var onKey: ((NSEvent) -> Bool)? = nil
     var onBlur: (() -> Void)? = nil
+    var isEditable = true
     var side: TextSide = .input
     var highlights: [NSRange] = []
     /// The bubble is about a selection in the other box, so this one's is given up.
@@ -185,6 +186,7 @@ struct GrowingTextView: NSViewRepresentable {
             tv.needsDisplay = true
             context.coordinator.shownHighlights = []
         }
+        if tv.isEditable != isEditable { tv.isEditable = isEditable }
         context.coordinator.measure()
         context.coordinator.showHighlights()
         if dropsSelection, tv.selectedRange().length > 0, tv.window?.firstResponder !== tv {

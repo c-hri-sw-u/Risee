@@ -20,6 +20,8 @@ final class QuickInputState {
     /// The action and language the output came from. Nothing while there is no result.
     private(set) var result: (processId: String, language: String)?
     let bubble = SelectionBubble()
+    /// Set during the tour: the panel then works with texts written in advance.
+    private(set) var demo: Demo?
     var placeholder = "Input text and press Return"
     var inputHeight: CGFloat = QI.minBoxHeight
     var outputHeight: CGFloat = 0
@@ -74,7 +76,10 @@ final class QuickInputState {
         value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : LanguageDetect.detect(value)
     }
 
+    private var actions: [Action] { demo?.actions ?? model.actions }
+
     var pinnedLanguages: [String] {
+        if let demo { return demo.languages }
         let native = model.config.nativeLanguage
         let targets = model.config.targetLanguages
         let list = detectedInputLanguage == native ? targets + [native] : [native] + targets
@@ -96,13 +101,13 @@ final class QuickInputState {
     }
 
     var processPageCount: Int {
-        let n = model.actions.count
+        let n = actions.count
         return n <= Self.processPageSize ? 1 : Int(ceil(Double(n) / Double(Self.processPageSize)))
     }
 
     var processSpecs: [CapsuleSpec] {
         let start = processPage * Self.processPageSize
-        let page = model.actions.dropFirst(start).prefix(Self.processPageSize)
+        let page = actions.dropFirst(start).prefix(Self.processPageSize)
         var specs: [CapsuleSpec] = page.map { a in
             var name = a.name
             if name.count > 15 { name = String(name.prefix(15)) + "..." }
@@ -189,6 +194,25 @@ final class QuickInputState {
 
     // MARK: Lifecycle
 
+    func startDemo(_ demo: Demo) {
+        self.demo = demo
+        bubble.forget()
+        bubble.lookUp = { [weak self] side, range in
+            guard let self, let language = self.result?.language else { return [] }
+            return demo.matches(side: side, range: range, outputLanguage: language)
+        }
+        present(text: demo.input.text)
+    }
+
+    func endDemo() {
+        guard demo != nil else { return }
+        task?.cancel()
+        bubble.forget()
+        bubble.lookUp = nil
+        demo = nil
+        present(text: "")
+    }
+
     func present(text: String) {
         task?.cancel()
         value = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -241,6 +265,8 @@ final class QuickInputState {
     // MARK: Clicks
 
     func clickCapsule(_ id: String) {
+        // The tour has nothing to show for the others.
+        if let demo, id != demo.actionId, !demo.languages.contains(id), id != Self.closeId { return }
         if layout.languages.contains(where: { $0.id == id }) {
             clickLanguage(id, processId: nil, activate: true)
         } else {
@@ -297,6 +323,13 @@ final class QuickInputState {
     enum Key { case enter, escape, optionLeft, optionRight, optionUp, optionDown }
 
     func handle(_ key: Key) {
+        if demo != nil {
+            switch key {
+            case .escape: if bubble.selection != nil { bubble.clear() } else { onHide() }; return
+            case .optionLeft, .optionRight, .optionUp, .optionDown: return
+            case .enter: break
+            }
+        }
         switch key {
         case .escape:
             if bubble.selection != nil { bubble.clear(); return }
@@ -366,7 +399,20 @@ final class QuickInputState {
     func run(processId: String, language: String) {
         task?.cancel()
         let input = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !input.isEmpty, let action = model.action(id: processId) else { return }
+        guard !input.isEmpty else { return }
+        if let demo {
+            guard let text = demo.output(in: language)?.text else { return }
+            result = nil
+            output = "Processing..."
+            task = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 700_000_000)
+                guard let self, !Task.isCancelled else { return }
+                self.output = text
+                self.result = (processId, language)
+            }
+            return
+        }
+        guard let action = model.action(id: processId) else { return }
         currentHistoryId = nil
         result = nil
         output = "Processing..."

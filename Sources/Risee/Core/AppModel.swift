@@ -10,7 +10,7 @@ final class AppModel {
 
     var config: AppConfig { didSet { save(config, to: "config") } }
     var actions: [Action] { didSet { save(actions, to: "actions") } }
-    var history: [HistoryEntry] { didSet { save(history, to: "history") } }
+    var history: [HistoryEntry] { didSet { save(history.filter { !$0.isDemo }, to: "history") } }
 
     @ObservationIgnored private let directory: URL
 
@@ -26,6 +26,9 @@ final class AppModel {
         history = Self.load([HistoryEntry].self, from: directory, name: "history") ?? []
 
         if firstLaunch {
+            let languages = Language.guess(from: Locale.preferredLanguages)
+            config.nativeLanguage = languages.native
+            config.targetLanguages = languages.targets
             ElectronImporter.importIfAvailable(into: self)
             save(config, to: "config")
         }
@@ -42,12 +45,12 @@ final class AppModel {
 
     @discardableResult
     func addHistory(processId: String, input: String, output: String,
-                    inputLanguage: String?, outputLanguage: String?, fromSelection: Bool = false) -> String {
+                    inputLanguage: String?, outputLanguage: String?, fromSelection: Bool = false, isDemo: Bool = false) -> String {
         let entry = HistoryEntry(id: UUID().uuidString.lowercased(), processId: processId,
                                  input: input, output: output,
                                  inputLanguage: inputLanguage, outputLanguage: outputLanguage,
                                  createdAt: Date().timeIntervalSince1970 * 1000,
-                                 savedFromSelection: fromSelection ? true : nil)
+                                 savedFromSelection: fromSelection ? true : nil, isDemo: isDemo)
         history.insert(entry, at: 0)
         return entry.id
     }

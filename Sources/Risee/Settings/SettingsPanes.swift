@@ -6,6 +6,7 @@ import ServiceManagement
 
 struct GeneralPane: View {
     let eyeToggle: (Bool) -> Void
+    let showWelcome: () -> Void
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State var trusted = SelectionGrabber.isTrusted
     @State private var watching = true
@@ -31,6 +32,7 @@ struct GeneralPane: View {
                     Text("Fill the quick panel with selected text")
                     Text("Copies the current selection when you press the shortcut. Falls back to the clipboard.")
                 }
+                LabeledContent("Welcome and tour") { Button("Show Again…", action: showWelcome) }
             }
 
             Section("Eye panel") {
@@ -355,11 +357,12 @@ private struct SpeechKeyField: View {
 }
 
 /// A button that shows the current choice and opens a searchable list.
-private struct SearchButton: View {
+struct SearchButton: View {
     let title: String
     let prompt: String
     let items: [SearchItem]
     let selected: String?
+    var allowsCustom = true
     let onPick: (String) -> Void
     @State private var open = false
 
@@ -371,7 +374,7 @@ private struct SearchButton: View {
             }
         }
         .popover(isPresented: $open, arrowEdge: .bottom) {
-            SearchList(prompt: prompt, items: items, selected: selected, allowsCustom: true) { id in
+            SearchList(prompt: prompt, items: items, selected: selected, allowsCustom: allowsCustom) { id in
                 onPick(id)
                 open = false
             }
