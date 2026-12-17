@@ -23,13 +23,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var settings: SettingsWindowController = {
         let c = SettingsWindowController()
         c.eyeToggle = { [weak self] on in on ? self?.eye.show() : self?.eye.hide() }
+        c.showWelcome = { [weak self] in
+            self?.settings.close()
+            self?.welcome.show(.purpose)
+        }
         return c
     }()
     private lazy var history = HistoryWindowController()
     private lazy var eye = EyeController(openHistory: { [weak self] in self?.history.show() },
                                          openSettings: { [weak self] in self?.settings.show(pane: nil) })
 
+    private lazy var welcome: WelcomeWindowController = WelcomeWindowController(
+        startTour: { [weak self] in self?.tour.start() },
+        openKeys: { [weak self] in self?.settings.show(pane: "apiKeys") },
+        onClose: { [weak self] in self?.welcomeClosed() })
+    private lazy var tour: Tour = Tour(quick: quickInput, eye: eye, menuIcon: { [weak self] in self?.statusItem.button?.window?.frame },
+                                 onEnd: { [weak self] in self?.welcome.show(.setup) })
+
     private var eyeMenuItem: NSMenuItem!
+    private var setupMenuItem: NSMenuItem!
     private var updateMenuItem: NSMenuItem!
     /// Whether an update window would get in the way right now.
     private let inUse = CurrentValueSubject<Bool, Never>(false)
@@ -46,15 +58,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.quickInput.toggleAtCursor(autoCopy: self.model.config.autoCopySelection)
         }
 
-        if model.config.eyeVisible { eye.show() }
-
         observeUse()
         Updates.shared.start(busy: inUse.eraseToAnyPublisher())
 
-        // First run: no key yet → open the API Keys pane so the app is usable right away.
-        if Keychain.apiKey(for: model.config.provider.kind) == nil {
-            settings.show(pane: "apiKeys")
+        // The eye panel waits until the welcome window is done.
+        if !model.config.welcomed || CommandLine.arguments.contains("--welcome") {
+            welcome.show(.purpose)
+        } else if model.config.eyeVisible {
+            eye.show()
         }
+    }
+
+    private func welcomeClosed() {
+        model.config.welcomed = true
+        if model.config.eyeVisible, !tour.isRunning { eye.show() }
     }
 
     // MARK: Main menu
@@ -123,6 +140,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         eyeMenuItem = NSMenuItem(title: "Hide Eye Panel", action: #selector(toggleEye), keyEquivalent: "")
         menu.addItem(eyeMenuItem)
 
+        setupMenuItem = NSMenuItem(title: "Finish Setting Up…", action: #selector(finishSetup), keyEquivalent: "")
+        menu.addItem(setupMenuItem)
+
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "History…", action: #selector(openHistory), keyEquivalent: "y"))
         menu.addItem(NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ","))
@@ -135,7 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for item in menu.items where item.action != #selector(NSApplication.terminate(_:)) { item.target = self }
         // macOS 26 and later put an icon on Settings and Quit by themselves. Give every item one.
         let symbols: [Selector: String] = [
-            #selector(openQuickPanel): "character.cursor.ibeam", #selector(openHistory): "clock",
+            #selector(openQuickPanel): "character.cursor.ibeam", #selector(openHistory): "clock", #selector(finishSetup): "checklist",
             #selector(openSettings): "gear", #selector(checkForUpdates): "arrow.triangle.2.circlepath",
             #selector(NSApplication.terminate(_:)): "power"]
         for item in menu.items where item.image == nil {
@@ -148,6 +168,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         eyeMenuItem.title = eye.isVisible ? "Hide Eye Panel" : "Show Eye Panel"
         eyeMenuItem.image = Self.symbol(eye.isVisible ? "eye.slash" : "eye")
+        // Only until there is a key: without one no action can run.
+        setupMenuItem.isHidden = tour.isRunning || Keychain.apiKey(for: model.config.provider.kind) != nil
         let updates = Updates.shared
         updateMenuItem.title = updates.waiting.map { "Update to Risee \($0)…" } ?? "Check for Updates…"
         updateMenuItem.isHidden = !updates.available
@@ -167,6 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func openQuickPanel() { quickInput.showAtCursor(autoCopy: false) }
     @objc private func toggleEye() { eye.toggle() }
     @objc private func openHistory() { history.show() }
+    @objc private func finishSetup() { welcome.show(.setup) }
     @objc private func openSettings() { settings.show(pane: nil) }
 
     @objc private func checkForUpdates() { Updates.shared.check() }

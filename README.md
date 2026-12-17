@@ -35,7 +35,7 @@ It needs macOS 14 or later and a Mac with Apple silicon. Releases are signed and
 
 ## Start
 
-1. Open Risee and add your API key in **Settings → API Keys**.
+1. Open Risee. A short tour shows how it works, and then helps you add your API key. You can also add it in **Settings → API Keys**.
 2. Allow **Accessibility** when asked: Risee needs it to copy the text you have selected in other apps.
 3. Select some text, press <kbd>⇧</kbd><kbd>⌥</kbd><kbd>Space</kbd>, pick an action and press <kbd>Return</kbd>.
 

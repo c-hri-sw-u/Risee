@@ -35,6 +35,8 @@ final class SelectionBubble {
     @ObservationIgnored var ask: ([ChatMessage]) async throws -> String = {
         try await LLMClient.complete(messages: $0, settings: AppModel.shared.config.provider)
     }
+    /// Finds the match without a model, in the tour.
+    @ObservationIgnored var lookUp: ((TextSide, NSRange) -> [NSRange])?
     @ObservationIgnored var hasKey: () -> Bool = { Keychain.apiKey(for: AppModel.shared.config.provider.kind) != nil }
     @ObservationIgnored private var lookup: Task<[NSRange], Error>?
     /// What was highlighted or saved, by the pair of texts it is in.
@@ -72,7 +74,7 @@ final class SelectionBubble {
         }
         clear()
         guard let new, !new.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        canMatch = owner?.result != nil && hasKey()
+        canMatch = owner?.result != nil && (lookUp != nil || hasKey())
         selection = new
         // The same words again, or the part that matched them: as it was before.
         let known = known(anywhere: true)
@@ -113,6 +115,12 @@ final class SelectionBubble {
         if i == all.count { all.append(Link(side: words.side, range: words.range, text: words.text)) }
         change(&all[i])
         links[group] = all
+    }
+
+    /// Also forgets what was highlighted and saved.
+    func forget() {
+        clear()
+        links = [:]
     }
 
     func clear() {
@@ -166,7 +174,11 @@ final class SelectionBubble {
             let position = (Double(selection.range.location) + Double(selection.range.length) / 2) / Double(max(own.length, 1))
             let messages = TextMatch.messages(input: input, output: output, side: selection.side, range: selection.range,
                                               action: AppModel.shared.action(id: owner.result?.processId)?.name)
-            task = Task { [ask] in
+            task = Task { [ask, lookUp] in
+                if let lookUp {
+                    try await Task.sleep(nanoseconds: 400_000_000)
+                    return lookUp(selection.side, selection.range)
+                }
                 let reply = try await ask(messages)
                 return TextMatch.ranges(reply: reply, in: selection.side == .input ? output : input, position: position) ?? []
             }
@@ -227,7 +239,8 @@ final class SelectionBubble {
         let id = AppModel.shared.addHistory(
             processId: processId, input: pair.input, output: pair.output,
             inputLanguage: owner.language(of: pair.input, on: .input),
-            outputLanguage: owner.language(of: pair.output, on: .output), fromSelection: true)
+            outputLanguage: owner.language(of: pair.output, on: .output), fromSelection: true,
+            isDemo: owner.demo != nil)
         entryId = id
         updateLink { $0.entryId = id }
     }
@@ -340,7 +353,7 @@ struct SelectionBubbleView: View {
     }
 }
 
-private struct BubblePointer: Shape {
+struct BubblePointer: Shape {
     func path(in r: CGRect) -> Path {
         Path { p in
             p.move(to: CGPoint(x: r.minX, y: r.minY))

@@ -28,6 +28,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     private let tabs = NSTabViewController()
     var eyeToggle: (Bool) -> Void = { _ in }
+    var showWelcome: () -> Void = {}
 
     init() {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 440),
@@ -56,7 +57,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private func hosting(for pane: Pane) -> NSViewController {
         let vc: NSViewController
         switch pane {
-        case .general: vc = NSHostingController(rootView: GeneralPane(eyeToggle: { [weak self] in self?.eyeToggle($0) }))
+        case .general: vc = NSHostingController(rootView: GeneralPane(eyeToggle: { [weak self] in self?.eyeToggle($0) },
+                                                                         showWelcome: { [weak self] in self?.showWelcome() }))
         case .actions: vc = NSHostingController(rootView: ActionsPane())
         case .languages: vc = NSHostingController(rootView: LanguagesPane())
         case .apiKeys: vc = NSHostingController(rootView: APIKeysPane())

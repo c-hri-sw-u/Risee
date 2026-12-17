@@ -11,6 +11,14 @@ final class EyeController {
     private var model: AppModel { .shared }
 
     var isVisible: Bool { panel?.isVisible ?? false }
+    var frame: NSRect? { panel?.frame }
+    /// Open even if docked and the mouse is elsewhere, while the tour points at it.
+    var staysOpen = false {
+        didSet {
+            state.isExpanded = staysOpen && state.edge != nil
+            place()
+        }
+    }
 
     init(openHistory: @escaping () -> Void, openSettings: @escaping () -> Void) {
         state.onOpenHistory = openHistory
@@ -119,6 +127,7 @@ final class EyeController {
     }
 
     private func collapse() {
+        guard !staysOpen else { return }
         leaveTimer?.invalidate()
         leaveTimer = nil
         state.isExpanded = false

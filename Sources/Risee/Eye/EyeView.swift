@@ -54,6 +54,7 @@ struct EyeView: View {
 
     private var currentProcessId: String? {
         let u = uniqueProcesses
+        if let demo = model.history.first(where: \.isDemo) { return demo.processId }
         if let sel = model.config.eyeSelectedProcessId, u.contains(sel) { return sel }
         if u.contains("translate") { return "translate" }
         return u.first
@@ -65,7 +66,7 @@ struct EyeView: View {
         let t = threshold
         let pid = currentProcessId
         return model.history.filter { e in
-            e.deletedAt == nil && !(e.input.isEmpty && e.output.isEmpty) && e.input.utf16.count <= t && e.output.utf16.count <= t
+            e.deletedAt == nil && !(e.input.isEmpty && e.output.isEmpty) && (e.isDemo || e.input.utf16.count <= t && e.output.utf16.count <= t)
                 && (pid == nil || e.processId == pid)
         }
     }

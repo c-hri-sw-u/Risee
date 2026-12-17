@@ -165,6 +165,13 @@ struct HistoryEntry: Codable, Identifiable, Hashable {
     // Languages the user picked by hand. Detection never changes these.
     var pickedInputLanguage: String?
     var pickedOutputLanguage: String?
+    /// Made during the tour: shown until it ends, never written to disk.
+    var isDemo = false
+
+    private enum CodingKeys: String, CodingKey {
+        case id, processId, input, output, inputLanguage, outputLanguage, createdAt, deletedAt, editedAt
+        case savedFromSelection, pickedInputLanguage, pickedOutputLanguage
+    }
 
     /// The input can be anything, so look at the text. The output's language was asked for, so trust that.
     /// A word or two says little, though, so there the language of the text it came from counts.
@@ -326,6 +333,8 @@ struct AppConfig: Codable {
     var speech: SpeechSettings = .init()
     /// Which set of default actions the list has been offered, so that deleted ones stay deleted.
     var defaultActionsVersion = 0
+    /// Whether the welcome window has been gone through, or closed.
+    var welcomed = false
 
     init() {}
 
@@ -347,6 +356,7 @@ struct AppConfig: Codable {
         processThresholds = (try? c.decode([String: Int].self, forKey: .processThresholds)) ?? d.processThresholds
         provider = (try? c.decode(ProviderSettings.self, forKey: .provider)) ?? d.provider
         if provider.model.isEmpty || provider.model == provider.kind.retiredDefault { provider.model = provider.kind.defaultModel }
+        welcomed = (try? c.decode(Bool.self, forKey: .welcomed)) ?? true   // from before there was one
         defaultActionsVersion = (try? c.decode(Int.self, forKey: .defaultActionsVersion)) ?? 0
         speech = (try? c.decode(SpeechSettings.self, forKey: .speech)) ?? d.speech
         speech.systemVoices = speech.systemVoices.filter { !SystemVoices.isNovelty($0.value) }
