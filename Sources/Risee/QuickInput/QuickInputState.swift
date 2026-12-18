@@ -56,6 +56,9 @@ final class QuickInputState {
     @ObservationIgnored var onHide: () -> Void = {}
     @ObservationIgnored var onPinChange: (Bool) -> Void = { _ in }
     @ObservationIgnored var onOpenSettings: (String) -> Void = { _ in }
+    /// Opens History at the entry with this id.
+    @ObservationIgnored var onOpenHistory: (String) -> Void = { _ in }
+    private let knownWords = KnownWords()
 
     @ObservationIgnored private var task: Task<Void, Never>?
 
@@ -64,6 +67,12 @@ final class QuickInputState {
     // MARK: Derived data
 
     func text(of side: TextSide) -> String { side == .input ? value : output }
+
+    /// The words in a box that were saved to History from a selection before. Not in the tour.
+    func known(in side: TextSide) -> [KnownWord] {
+        guard demo == nil else { return [] }
+        return knownWords.hits(in: text(of: side), side: side, history: model.history)
+    }
 
     /// The language of a part of a box. A few words say little, so the rest of the text decides too.
     func language(of part: String, on side: TextSide) -> String? {

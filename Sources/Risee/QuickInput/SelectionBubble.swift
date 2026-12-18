@@ -139,6 +139,26 @@ final class SelectionBubble {
         return side == selection.side ? [selection.range] : ranges
     }
 
+    /// The word saved to History before that the selection is: inside it, or it with only punctuation
+    /// around. The newest entry if it was saved more than once.
+    var known: KnownWord? {
+        guard let words, let owner else { return nil }
+        let text = owner.text(of: words.side) as NSString
+        return owner.known(in: words.side).first { hit in
+            let r = hit.range, w = words.range
+            if r.location <= w.location, NSMaxRange(w) <= NSMaxRange(r) { return true }
+            guard w.location <= r.location, NSMaxRange(r) <= NSMaxRange(w), NSMaxRange(w) <= text.length else { return false }
+            let rest = text.substring(with: NSRange(location: w.location, length: r.location - w.location))
+                + text.substring(with: NSRange(location: NSMaxRange(r), length: NSMaxRange(w) - NSMaxRange(r)))
+            return rest.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters).union(.symbols)).isEmpty
+        }
+    }
+
+    func openKnown() {
+        guard let known else { return }
+        owner?.onOpenHistory(known.entryId)
+    }
+
     /// Whether the selection in this box is left over from before the one the bubble is about.
     func isStale(_ side: TextSide) -> Bool { selection.map { $0.side != side } ?? false }
 
@@ -291,7 +311,8 @@ struct SelectionBubbleView: View {
 
     static func width(_ bubble: SelectionBubble) -> CGFloat {
         let note = note(bubble.match).map { TextMetrics.width($0, font: font).rounded(.up) + 8 } ?? 0
-        return button * (bubble.canMatch ? 3 : 2) + 8 + note
+        let known = bubble.known.map { KnownPart.width($0.other) } ?? 0
+        return button * (bubble.canMatch ? 3 : 2) + 8 + note + known
     }
 
     /// Above the selection. In the output, where it would cover the input, it goes below instead.
@@ -308,6 +329,9 @@ struct SelectionBubbleView: View {
     var body: some View {
         let match = bubble.match
         HStack(spacing: 0) {
+            if let known = bubble.known {
+                KnownPart(other: known.other, palette: palette) { bubble.openKnown() }
+            }
             if bubble.canMatch {
                 let on: Bool = { if case .found = match { return true } else { return false } }()
                 BubbleButton(palette: palette, isOn: on, help: help(match)) { bubble.toggleMatch() } label: {
@@ -349,6 +373,52 @@ struct SelectionBubbleView: View {
         case .found: return "Remove the highlight"
         case .missing: return "Nothing in the other text matches this. Click to try again."
         case .failed(let error): return error
+        }
+    }
+}
+
+/// The left end of the bubble when the selection was saved to History before: what it was paired with
+/// there. Opens History at that entry.
+private struct KnownPart: View {
+    let other: String
+    let palette: QIPalette
+    let action: () -> Void
+    @State private var hover = false
+
+    private static let font = NSFont.systemFont(ofSize: 11, weight: .regular)
+    private static let maxText: CGFloat = 150
+    /// Icon, gaps and the line that sets it off from the buttons.
+    private static let extra: CGFloat = 6 + 11 + 4 + 6 + 5 + 1
+
+    static func line(_ text: String) -> String {
+        text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }.joined(separator: " ")
+    }
+    static func textWidth(_ text: String) -> CGFloat {
+        min(TextMetrics.width(line(text), font: font).rounded(.up) + 1, maxText)
+    }
+    static func width(_ text: String) -> CGFloat { textWidth(text) + extra }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button(action: action) {
+                HStack(spacing: 4) {
+                    Image(systemName: "clock.arrow.circlepath").font(.system(size: 10, weight: .medium)).frame(width: 11)
+                    Text(Self.line(other)).font(Font(Self.font)).lineLimit(1).truncationMode(.tail)
+                        .frame(width: Self.textWidth(other), alignment: .leading)
+                }
+                .foregroundStyle(palette.textActive.opacity(hover ? 1 : 0.8))
+                .padding(.horizontal, 6)
+                .frame(height: 22)
+                .background(RoundedRectangle(cornerRadius: 11).fill(palette.textActive.opacity(hover ? 0.18 : 0)))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("In History: \(other)\nClick to open it there.")
+            .accessibilityLabel("In History: \(other). Open in History")
+            .onHover { hover = $0 }
+            Spacer().frame(width: 5)
+            Rectangle().fill(palette.textActive.opacity(0.25)).frame(width: 1, height: 14)
         }
     }
 }
@@ -414,6 +484,10 @@ private struct BubbleButton<Label: View>: View {
 enum TextTint {
     static let background = NSColor(name: nil) { a in
         NSColor.systemYellow.withAlphaComponent(a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0.38 : 0.5)
+    }
+    /// Behind words saved to History before: softer, and a different colour from the matches.
+    static let known = NSColor(name: nil) { a in
+        NSColor.systemBlue.withAlphaComponent(a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0.32 : 0.16)
     }
     /// The bubble is dark in light mode and light in dark mode.
     static let on = NSColor(name: nil) { a in

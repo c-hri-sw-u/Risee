@@ -114,6 +114,8 @@ struct GrowingTextView: NSViewRepresentable {
     var isEditable = true
     var side: TextSide = .input
     var highlights: [NSRange] = []
+    /// Words saved to History before, tinted more softly than the highlights.
+    var known: [NSRange] = []
     /// The bubble is about a selection in the other box, so this one's is given up.
     var dropsSelection = false
     var onSelect: ((TextSelection?) -> Void)? = nil
@@ -185,6 +187,7 @@ struct GrowingTextView: NSViewRepresentable {
             context.coordinator.resized()
             tv.needsDisplay = true
             context.coordinator.shownHighlights = []
+            context.coordinator.shownKnown = []
         }
         if tv.isEditable != isEditable { tv.isEditable = isEditable }
         context.coordinator.measure()
@@ -218,6 +221,7 @@ struct GrowingTextView: NSViewRepresentable {
         var staysAtTop = true
 
         var shownHighlights: [NSRange] = []
+        var shownKnown: [NSRange] = []
 
         init(_ parent: GrowingTextView) { self.parent = parent }
 
@@ -241,13 +245,19 @@ struct GrowingTextView: NSViewRepresentable {
         }
 
         func showHighlights() {
-            guard let tv = textView, let manager = tv.layoutManager, shownHighlights != parent.highlights else { return }
+            guard let tv = textView, let manager = tv.layoutManager,
+                  shownHighlights != parent.highlights || shownKnown != parent.known else { return }
+            let moved = shownHighlights != parent.highlights
             shownHighlights = parent.highlights
+            shownKnown = parent.known
             let all = NSRange(location: 0, length: (tv.string as NSString).length)
             manager.removeTemporaryAttribute(.backgroundColor, forCharacterRange: all)
+            for r in shownKnown where NSMaxRange(r) <= all.length {
+                manager.addTemporaryAttribute(.backgroundColor, value: TextTint.known, forCharacterRange: r)
+            }
             let ranges = shownHighlights.filter { NSMaxRange($0) <= all.length }
             for r in ranges { manager.addTemporaryAttribute(.backgroundColor, value: TextTint.background, forCharacterRange: r) }
-            if let first = ranges.first, tv.selectedRange() != first {
+            if moved, let first = ranges.first, tv.selectedRange() != first {
                 staysAtTop = false
                 DispatchQueue.main.async { tv.scrollRangeToVisible(first) }
             }

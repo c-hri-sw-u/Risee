@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import Observation
 
 @MainActor
 final class HistoryWindowController: NSWindowController {
@@ -26,15 +27,33 @@ final class HistoryWindowController: NSWindowController {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func show() {
+    /// Opens History, scrolled to the entry with `focus` if given.
+    func show(focus: String? = nil) {
+        if let focus { HistoryFocus.shared.request(focus) }
         NSApp.activate(ignoringOtherApps: true)
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
     }
 }
 
+/// The entry History should scroll to and mark, asked for from outside the window.
+@MainActor
+@Observable
+final class HistoryFocus {
+    static let shared = HistoryFocus()
+    private(set) var id: String?
+    /// Changes with every request, so the same entry can be asked for again.
+    private(set) var token = 0
+    func request(_ id: String) {
+        self.id = id
+        token += 1
+    }
+}
+
 struct HistoryView: View {
     private var model: AppModel { .shared }
+    private var focus: HistoryFocus { .shared }
+    @State private var marked: String?
     @State private var search = ""
     @State private var filter: String = "__all__"
     @State private var showTrash = false
@@ -50,10 +69,34 @@ struct HistoryView: View {
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            list.task(id: focus.token) { await reveal(proxy) }
+        }
+    }
+
+    /// Shows the entry that was asked for: everything that could hide it is turned off, then it is
+    /// scrolled to and marked for a moment.
+    private func reveal(_ proxy: ScrollViewProxy) async {
+        guard let id = focus.id, model.history.contains(where: { $0.id == id }) else { return }
+        let trashed = model.history.first { $0.id == id }?.deletedAt != nil
+        if !search.isEmpty { search = "" }
+        if filter != "__all__" { filter = "__all__" }
+        if showTrash != trashed { showTrash = trashed }
+        try? await Task.sleep(nanoseconds: 100_000_000)   // let the list show it first
+        withAnimation { proxy.scrollTo(id, anchor: .center) }
+        marked = id
+        try? await Task.sleep(nanoseconds: 1_600_000_000)
+        withAnimation(.easeOut(duration: 0.6)) { if marked == id { marked = nil } }
+    }
+
+    private var list: some View {
         List {
             ForEach(entries) { e in
                 HistoryRow(entry: e, inTrash: showTrash) { pendingDelete = e }
+                .id(e.id)
                 .listRowSeparator(.hidden)
+                .listRowBackground(RoundedRectangle(cornerRadius: 8)
+                    .fill(Color.accentColor.opacity(marked == e.id ? 0.15 : 0)).padding(.horizontal, 6))
                 .contextMenu {
                     Button("Copy Result") {
                         NSPasteboard.general.clearContents()
