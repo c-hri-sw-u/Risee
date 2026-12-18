@@ -278,10 +278,6 @@ struct QuickInputView: View {
             if flags.contains(.shift) { return false }
             state.handle(.enter); return true
         case 53: state.handle(.escape); return true
-        case 123 where flags.contains(.option): state.handle(.optionLeft); return true
-        case 124 where flags.contains(.option): state.handle(.optionRight); return true
-        case 125 where flags.contains(.option): state.handle(.optionDown); return true
-        case 126 where flags.contains(.option): state.handle(.optionUp); return true
         default: return false
         }
     }

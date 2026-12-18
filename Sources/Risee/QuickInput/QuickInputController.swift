@@ -13,6 +13,19 @@ final class FloatingPanel: NSPanel {
     var frameReportedWhileDragging: NSRect?
     override func accessibilityFrame() -> NSRect { frameReportedWhileDragging ?? super.accessibilityFrame() }
 
+    /// Sees every key press before any view does. Returns true when it used the key.
+    var onKeyDown: ((NSEvent) -> Bool)?
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, let onKeyDown, !isComposing, onKeyDown(event) { return }
+        super.sendEvent(event)
+    }
+
+    /// An input method (e.g. Pinyin) is composing, so the keys belong to it.
+    private var isComposing: Bool {
+        (firstResponder as? NSTextInputClient)?.hasMarkedText() ?? false
+    }
+
     init(size: NSSize) {
         super.init(contentRect: NSRect(origin: .zero, size: size),
                    styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
@@ -57,6 +70,9 @@ final class QuickInputController: NSObject, NSWindowDelegate {
     private func makePanel() -> FloatingPanel {
         let panel = FloatingPanel(size: NSSize(width: QI.windowWidth, height: state.windowHeight))
         panel.delegate = self
+        // ⌥ + arrows move through the rings wherever the focus is: a click on a capsule takes it
+        // from the input field (into the hosting view), and SwiftUI may claim arrow keys first.
+        panel.onKeyDown = { [weak self] event in self?.state.handleArrow(event) ?? false }
         let host = FirstMouseHostingView(rootView: QuickInputView(state: state, dragger: dragger))
         host.sizingOptions = []
         panel.contentView = host
