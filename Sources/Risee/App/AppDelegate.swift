@@ -49,7 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         quickInput.openSettings = { [weak self] pane in self?.settings.show(pane: pane) }
-        quickInput.openHistory = { [weak self] id in self?.history.show(focus: id) }
+        quickInput.openHistory = { [weak self] target in self?.history.show(focus: target) }
         setupMainMenu()
         setupStatusItem()
         applyAppearance()

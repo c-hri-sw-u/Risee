@@ -154,9 +154,16 @@ final class SelectionBubble {
         }
     }
 
+    /// How many saved entries have the words of `known`, each with its own other half.
+    var knownCount: Int {
+        guard let known else { return 0 }
+        return SavedWords.entries(with: known.words, in: AppModel.shared.history).count
+    }
+
+    /// Opens History at the entry, or, when the words were saved more than once, at all of them together.
     func openKnown() {
         guard let known else { return }
-        owner?.onOpenHistory(known.entryId)
+        owner?.onOpenHistory(knownCount > 1 ? .words(known.words) : .entry(known.entryId))
     }
 
     /// Whether the selection in this box is left over from before the one the bubble is about.
@@ -311,7 +318,7 @@ struct SelectionBubbleView: View {
 
     static func width(_ bubble: SelectionBubble) -> CGFloat {
         let note = note(bubble.match).map { TextMetrics.width($0, font: font).rounded(.up) + 8 } ?? 0
-        let known = bubble.known.map { KnownPart.width($0.other) } ?? 0
+        let known = bubble.known.map { KnownPart.width($0.other, count: bubble.knownCount) } ?? 0
         return button * (bubble.canMatch ? 3 : 2) + 8 + note + known
     }
 
@@ -330,7 +337,7 @@ struct SelectionBubbleView: View {
         let match = bubble.match
         HStack(spacing: 0) {
             if let known = bubble.known {
-                KnownPart(other: known.other, palette: palette) { bubble.openKnown() }
+                KnownPart(other: known.other, count: bubble.knownCount, palette: palette) { bubble.openKnown() }
             }
             if bubble.canMatch {
                 let on: Bool = { if case .found = match { return true } else { return false } }()
@@ -381,6 +388,8 @@ struct SelectionBubbleView: View {
 /// there. Opens History at that entry.
 private struct KnownPart: View {
     let other: String
+    /// Saved entries with the same words. Shown when there is more than one.
+    let count: Int
     let palette: QIPalette
     let action: () -> Void
     @State private var hover = false
@@ -397,7 +406,11 @@ private struct KnownPart: View {
     static func textWidth(_ text: String) -> CGFloat {
         min(TextMetrics.width(line(text), font: font).rounded(.up) + 1, maxText)
     }
-    static func width(_ text: String) -> CGFloat { textWidth(text) + extra }
+    private static let countFont = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
+    static func countWidth(_ count: Int) -> CGFloat {
+        count > 1 ? max(TextMetrics.width("\(count)", font: countFont).rounded(.up) + 10, 16) + 4 : 0
+    }
+    static func width(_ text: String, count: Int) -> CGFloat { textWidth(text) + extra + countWidth(count) }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -406,6 +419,11 @@ private struct KnownPart: View {
                     Image(systemName: "clock.arrow.circlepath").font(.system(size: 10, weight: .medium)).frame(width: 11)
                     Text(Self.line(other)).font(Font(Self.font)).lineLimit(1).truncationMode(.tail)
                         .frame(width: Self.textWidth(other), alignment: .leading)
+                    if count > 1 {
+                        Text("\(count)").font(Font(Self.countFont))
+                            .padding(.horizontal, 5).frame(minWidth: 16, minHeight: 14)
+                            .background(Capsule().fill(Color(nsColor: TextTint.on).opacity(0.35)))
+                    }
                 }
                 .foregroundStyle(palette.textActive.opacity(hover ? 1 : 0.8))
                 .padding(.horizontal, 6)
@@ -414,8 +432,9 @@ private struct KnownPart: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("In History: \(other)\nClick to open it there.")
-            .accessibilityLabel("In History: \(other). Open in History")
+            .help(count > 1 ? "Saved \(count) times, each with its own pair. The latest: \(other)\nClick to see them together in History."
+                            : "In History: \(other)\nClick to open it there.")
+            .accessibilityLabel(count > 1 ? "Saved \(count) times. Show them in History" : "In History: \(other). Open in History")
             .onHover { hover = $0 }
             Spacer().frame(width: 5)
             Rectangle().fill(palette.textActive.opacity(0.25)).frame(width: 1, height: 14)
