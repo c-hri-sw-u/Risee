@@ -34,11 +34,16 @@ const parts = {
   ...steps,
   blur: '',
   panel: run(),
-  // Actions: the same selection through each action, with the prompt behind it (page.js plays and switches them)
+  // Actions: the same selection through each action, in each language. The prompt behind the picked pair sits over
+  // the rows, and the rows are the panel's own (as in Highlight below): languages over actions, sliding so the picked
+  // language sits over the picked action, with blank blurred capsules past each end, as the rings go on. ⌥ and the
+  // arrows step along the actions, as in the app. page.js runs it.
   chain: `<div class="act-demo">
 <div class="act-src"><span class="lbl">Selected text</span>Every unfamiliar word is a small door left ajar.</div>
-${chainSvg([['🔤 Translate', '🚀 Summarize', '💅 Polish', '💡 Explain', '💬 Reply', '🃏 Flashcard']], { width: 544, rowH: 46, on: [], cls: 'chain act-chain' }).svg}
-<div class="act-card" aria-live="polite"><p class="act-prompt"><span class="lbl">Prompt</span><span class="t"></span><span class="own" hidden>Your own</span></p><p class="act-result"><span class="lbl">Result</span><span class="t"></span></p></div>
+<p class="act-prompt" aria-live="polite"><span class="lbl">Prompt</span><span class="t"></span><span class="own" hidden>Your own</span></p>
+<div class="mrows one"><div class="mrow langs" role="radiogroup" aria-label="Language">${[92, 70, 84].map((w, i) => `<span class="ghost g${2 - i}" style="width:${w}px" aria-hidden="true"></span>`).join('')}${['简体中文', 'English', '日本語'].map((n, i) => `<button type="button" role="radio" aria-checked="false" tabindex="-1" data-l="${i}">${n}</button>`).join('')}${[76, 96, 66].map((w, i) => `<span class="ghost g${i}" style="width:${w}px" aria-hidden="true"></span>`).join('')}</div><div class="mrow acts" role="radiogroup" aria-label="Action">${[110, 84, 98].map((w, i) => `<span class="ghost g${2 - i}" style="width:${w}px" aria-hidden="true"></span>`).join('')}${['🔤 Translate', '🚀 Summarize', '💅 Polish', '💡 Explain', '💬 Reply', '🃏 Flashcard'].map((n, i) => `<button type="button" role="radio" aria-checked="false" tabindex="-1" data-a="${i}">${n}</button>`).join('')}${[92, 112, 80].map((w, i) => `<span class="ghost g${i}" style="width:${w}px" aria-hidden="true"></span>`).join('')}</div></div>
+<div class="act-keys"><button type="button" class="kb" data-k="alt" aria-label="Option">⌥</button><button type="button" class="kb" data-k="-1" aria-label="Option left arrow: the previous action">←</button><button type="button" class="kb" data-k="1" aria-label="Option right arrow: the next action">→</button><span>to move along the actions</span></div>
+<div class="act-card" aria-live="polite"><p class="act-result"><span class="lbl">Result</span><span class="t"></span></p></div>
 <div class="act-foot"><a class="act-add" href="#tour" data-tab="tab-actions">+ Your own action</a><div class="act-history"><svg viewBox="0 0 24 24">${lucideIcons.clock}</svg>History<b>0</b></div></div>
 </div>`,
   'eye-hero': eyePanel(),

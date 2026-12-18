@@ -147,8 +147,11 @@ export function drawPanel({ output = 0, action = null, language = null, langOffs
 
   const out = [];
   out.push(`<svg class="qp-rings" width="${QI.windowWidth}" height="${H}" viewBox="0 0 ${QI.windowWidth} ${H}" aria-hidden="true">`);
-  out.push(`<defs><filter id="qp-board" x="-10%" y="-10%" width="120%" height="120%"><feDropShadow dx="0" dy="0" stdDeviation="2.5" flood-color="rgb(80,80,80)" flood-opacity="0.2"/></filter>`
-    + `<filter id="qp-glow" x="-10%" y="-30%" width="120%" height="160%"><feDropShadow dx="0" dy="0" stdDeviation="1" flood-color="#000" flood-opacity="0.08"/></filter>`
+  // The shadows' regions are set in the panel's own units: as a share of each shape's box (the default), a board
+  // along a straight edge is so flat that its region clips the board's round ends square.
+  const region = `filterUnits="userSpaceOnUse" x="-40" y="-40" width="${QI.windowWidth + 80}" height="${H + 80}"`;
+  out.push(`<defs><filter id="qp-board" ${region}><feDropShadow dx="0" dy="0" stdDeviation="2.5" flood-color="rgb(80,80,80)" flood-opacity="0.2"/></filter>`
+    + `<filter id="qp-glow" ${region}><feDropShadow dx="0" dy="0" stdDeviation="1" flood-color="#000" flood-opacity="0.08"/></filter>`
     + `<path id="qp-pr" d="${P.path.repeat(3)}"/><path id="qp-lr" d="${LR.path.repeat(3)}"/></defs>`);
   // The app blurs what is behind its boards. Browsers can't clip that blur to these shapes reliably (Safari draws a
   // rectangle), so the page paints a frosted fill in the boards' exact shapes instead.

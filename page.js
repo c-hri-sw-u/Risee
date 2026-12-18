@@ -55,7 +55,7 @@ const render = () => {
   outBox.style.height = state.outputH + 'px';
   outBox.style.alignItems = 'flex-start';
   outBox.style.opacity = state.output;
-  outBox.style.clipPath = `inset(0 0 ${((1 - state.output) * 100).toFixed(1)}% 0 round 20px)`;
+  outBox.style.clipPath = `inset(0 0 ${((1 - state.output) * 100).toFixed(1)}% 0 round 24px)`;
 };
 const measure = (text) => {          // the output box's height for this text
   const keep = out.textContent, keepH = outBox.style.height;
@@ -129,7 +129,7 @@ const open = () => {
 };
 const keycaps = [...stage.querySelectorAll('.keys kbd')];
 const pressKeys = () => keycaps.forEach((k, i) => k.animate(
-  [{}, { transform: 'translateY(2px)', background: '#EDEDEA', borderBottomWidth: '1px' }, {}],
+  [{}, { transform: 'translateY(2px)', background: matchMedia('(prefers-color-scheme: dark)').matches ? '#3A3A38' : '#EDEDEA', borderBottomWidth: '1px' }, {}],
   { duration: 250, delay: i * 120 }));
 stage.querySelector('.keys').addEventListener('click', (e) => { e.stopPropagation(); stopPointer(); pressKeys(); setTimeout(open, 450); });
 addEventListener('keydown', (e) => {   // the real shortcut, ⇧⌥Space, while the demo is on screen
@@ -139,7 +139,7 @@ addEventListener('keydown', (e) => {   // the real shortcut, ⇧⌥Space, while 
   e.preventDefault(); stopPointer(); pressKeys(); setTimeout(open, 450);
 });
 stage.addEventListener('click', (e) => {   // a click anywhere else closes it, unless it is pinned
-  if (!isOpen() || state.pinned || e.composedPath().includes(qp)) return;   // (the capsule clicked may be redrawn by now)
+  if (!isOpen() || state.pinned || e.composedPath().includes(qp) || e.target.closest('.hero-eye, .dock-tab')) return;   // (the capsule clicked may be redrawn by now; the eye panel is a window of its own)
   close();
 });
 
@@ -340,6 +340,7 @@ new IntersectionObserver((entries, observer) => {
 document.querySelector('.replay').addEventListener('click', play);
 
 for (const button of document.querySelectorAll('.eye-toggle')) {
+  if (button.closest('.dock-screen, .hero-eye')) continue;   // where the eyes are also the panel's handle: handled in dockable()
   button.addEventListener('click', () => {
     const eye = button.closest('.eye');
     const revealed = eye.classList.toggle('revealed');
@@ -368,65 +369,127 @@ tabList.forEach((tab, i) => {
   });
 });
 
-// The eye panel docking (EyePlacement): dragged by its eyes to the screen edge, dropped, folded into a pair of
-// eyes; it opens under the pointer and folds when the pointer leaves. One loop, driven frame by frame so the
-// pointer and the panel move as one.
+// The eye panel docking (EyePlacement), to handle. Drag it by its eyes or the hand; dropped within 80 points of a side
+// (snapDistance) it docks there and folds into a pair of eyes. Point at the eyes and it opens; move away and it folds
+// back (after a moment, as the app waits for the mouse to settle). A press on the eyes that does not move is a click,
+// and toggles the blur. Until someone touches it, a pointer shows this once in a while.
+// Shared by the hero's desk and the docking section. area: the desk; wrap: the panel's positioned wrapper (216 wide).
+// scale: the desk's zoom (the hero's stage is scaled to fit). Returns the state and place() for a scripted pointer.
+function dockable(area, wrap, { top = 16, scale = () => 1, home, touched = () => {} }) {
+  const eye = wrap.querySelector('.eye'), toggle = wrap.querySelector('.eye-toggle'), move = wrap.querySelector('.pb[aria-label="Move"]');
+  const add = (cls, html = '') => { const el = document.createElement('div'); el.className = cls; el.setAttribute('aria-hidden', 'true'); el.innerHTML = html; area.append(el); return el; };
+  const zones = area.querySelectorAll('.dock-zone').length ? area.querySelectorAll('.dock-zone') : [add('dock-zone l'), add('dock-zone r')];
+  const tab = area.querySelector('.dock-tab') || add('dock-tab', '<img src="img/eyes_closed.png" alt="" width="24" height="24">');
+  wrap.classList.add('dockable');
+  const SNAP = 80, PW = 216;
+  const s = { x: 0, y: top, edge: null, open: false };
+  const W = () => area.clientWidth, H = () => area.clientHeight;
+  const place = () => {
+    const x = s.edge === 'left' ? 0 : s.edge === 'right' ? W() - PW : Math.min(Math.max(0, s.x), W() - PW);
+    const y = Math.min(Math.max(top, s.y), H() - 60);
+    wrap.style.left = x + 'px'; wrap.style.top = y + 'px';
+    eye.classList.toggle('rside', x >= W() / 2);           // EyeController: isLeftSide = frame.minX < screen midX
+    wrap.classList.toggle('left', s.edge === 'left'); wrap.classList.toggle('right', s.edge === 'right');
+    const folded = !!s.edge && !s.open;
+    wrap.classList.toggle('folded', folded); tab.classList.toggle('on', folded);
+    tab.style.top = y + 'px'; tab.style.left = s.edge === 'left' ? '0px' : (W() - 40) + 'px';
+  };
+  const edgeFor = (x) => x < SNAP ? 'left' : W() - (x + PW) < SNAP ? 'right' : null;
+  const at = (e) => { const r = area.getBoundingClientRect(), k = scale(); return [(e.clientX - r.left) / k, (e.clientY - r.top) / k]; };
+  let drag = null;
+  const down = (e) => {
+    if (e.button) return; touched();
+    const [px, py] = at(e);
+    drag = { id: e.pointerId, dx: px - parseFloat(wrap.style.left), dy: py - parseFloat(wrap.style.top), moved: false, sx: e.clientX, sy: e.clientY, onEyes: e.currentTarget === toggle };
+    e.currentTarget.setPointerCapture(e.pointerId); e.preventDefault();
+    if (drag.onEyes) toggle.classList.add('pressed');
+  };
+  const moveTo = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4) return;
+    if (!drag.moved) { drag.moved = true; s.edge = null; s.open = true; wrap.classList.add('dragging'); toggle.classList.remove('pressed'); }
+    const [px, py] = at(e); s.x = px - drag.dx; s.y = py - drag.dy; place();
+    const ed = edgeFor(Math.min(Math.max(0, s.x), W() - PW));
+    zones[0].classList.toggle('hot', ed === 'left'); zones[1].classList.toggle('hot', ed === 'right');
+  };
+  const up = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    toggle.classList.remove('pressed'); wrap.classList.remove('dragging'); zones.forEach(z => z.classList.remove('hot'));
+    if (drag.moved) { s.x = Math.min(Math.max(0, s.x), W() - PW); s.edge = edgeFor(s.x); s.open = e.pointerType === 'mouse' && !!s.edge; place(); if (s.open) armFold(); }
+    else if (drag.onEyes && e.type === 'pointerup') toggle.setAttribute('aria-pressed', String(eye.classList.toggle('revealed')));
+    drag = null;
+  };
+  [toggle, move].forEach(h => { h.addEventListener('pointerdown', down); h.addEventListener('pointermove', moveTo); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up); });
+  toggle.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); touched(); toggle.setAttribute('aria-pressed', String(eye.classList.toggle('revealed'))); } });
+  let foldT = 0;
+  const armFold = () => { clearTimeout(foldT); foldT = setTimeout(() => { if (s.edge && !drag && !wrap.matches(':hover')) { s.open = false; place(); } }, 350); };
+  tab.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') { touched(); clearTimeout(foldT); s.open = true; place(); } });
+  tab.addEventListener('click', () => { touched(); s.open = true; place(); });
+  wrap.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && s.edge && !drag) armFold(); });
+  wrap.addEventListener('pointerenter', () => clearTimeout(foldT));
+  area.addEventListener('pointerdown', (e) => { if (!wrap.contains(e.target) && !tab.contains(e.target) && s.edge && s.open) { s.open = false; place(); } });
+  { const h = home(); s.x = h.x; s.y = h.y; place(); }
+  new ResizeObserver(place).observe(area);
+  return { s, place, zones, W, H, PW, home, busy: () => !!drag };
+}
+
+// The hero's eye panel: on its desk, it can be moved and docked like the app's
+{ const wrap = stage.querySelector('.hero-eye');
+  dockable(stage, wrap, { top: 16, scale: () => stage.getBoundingClientRect().width / stage.offsetWidth, home: () => ({ x: stage.offsetWidth - 216 - 44, y: 60 }) }); }
+
 const screen = document.querySelector('.dock-screen');
 if (screen) {
   const panel = screen.querySelector('.dock-panel');
-  const tab = screen.querySelector('.dock-tab');
   const cursor = screen.querySelector('.dock-cursor');
-  const grab = { x: 22, y: 16 };                         // the eyes in the panel's toolbar
-  const ease = (t) => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-  const lerp = (a, b, t) => a + (b - a) * t;
-  const seg = (t, a, b) => Math.min(1, Math.max(0, (t - a) / (b - a)));
-  const LOOP = 6.4;
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
-  let start = performance.now();
-  let visible = false;
-  new IntersectionObserver((e) => { visible = e[0].isIntersecting; if (visible) start = performance.now(); }).observe(screen);
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const d = dockable(screen, panel, { top: 22, home: () => ({ x: Math.round(Math.min(screen.clientWidth - 216 - 12, Math.max(screen.clientWidth * .48, screen.clientWidth * .56 - 108))), y: 52 }), touched: () => stop() });
+  const { s, place, zones, W, H, PW, home } = d;
+  panel.addEventListener('pointerover', () => stop());
+  screen.addEventListener('pointerdown', (e) => { if (!panel.contains(e.target)) stop(); });
 
-  const frame = (now) => {
-    requestAnimationFrame(frame);
-    if (!visible) return;
-    const W = screen.clientWidth;
-    const startX = 36, dockX = W - 216;                   // docked: the panel's box flush with the edge
-    const tabPoint = { x: W - 20, y: 44 + 24 };
-    const away = { x: W - 190, y: 230 };
-    let t = reduce.matches ? 2.2 : (Math.max(0, now - start) / 1000) % LOOP;
-
-    let px, panelOn, tabOn, cx, cy, grabbing = false, reset = false;
-    if (t < 0.4) {                                        // grab
-      px = startX; panelOn = 1; tabOn = 0; cx = startX + grab.x; cy = 44 + grab.y; grabbing = t > 0.25;
-    } else if (t < 1.7) {                                 // drag to the edge, pointer and panel together
-      px = lerp(startX, dockX, ease(seg(t, 0.4, 1.7))); panelOn = 1; tabOn = 0; cx = px + grab.x; cy = 44 + grab.y; grabbing = true;
-    } else if (t < 2.0) {                                 // drop: it folds into the eyes, quickly
-      px = dockX; const f = seg(t, 1.75, 1.93); panelOn = 1 - f; tabOn = f; cx = px + grab.x; cy = 44 + grab.y;
-    } else if (t < 3.6) {                                 // the pointer wanders off, then comes back to the eyes
-      px = dockX; panelOn = 0; tabOn = 1;
-      const out = ease(seg(t, 2.0, 2.7)), back = ease(seg(t, 2.9, 3.6));
-      const from = { x: dockX + grab.x, y: 44 + grab.y };
-      cx = back > 0 ? lerp(away.x, tabPoint.x, back) : lerp(from.x, away.x, out);
-      cy = back > 0 ? lerp(away.y, tabPoint.y, back) : lerp(from.y, away.y, out);
-    } else if (t < 4.9) {                                 // under the pointer it opens
-      px = dockX; const f = seg(t, 3.6, 3.78); panelOn = f; tabOn = 1 - f;
-      const m = ease(seg(t, 3.9, 4.6)); cx = lerp(tabPoint.x, W - 110, m); cy = lerp(tabPoint.y, 130, m);
-    } else if (t < 5.6) {                                 // the pointer leaves and it folds again
-      px = dockX; const m = ease(seg(t, 4.9, 5.4)); cx = lerp(W - 110, away.x - 60, m); cy = lerp(130, away.y + 20, m);
-      const f = seg(t, 5.15, 5.33); panelOn = 1 - f; tabOn = f;
-    } else {                                              // rest, then start again
-      const r = seg(t, 6.1, 6.4); px = r > 0 ? startX : dockX; panelOn = r; tabOn = 1 - r; reset = r > 0;
-      const m = ease(seg(t, 5.8, 6.4)); cx = lerp(away.x - 60, startX + grab.x, m); cy = lerp(away.y + 20, 44 + grab.y, m);
-    }
-    if (reduce.matches) { cursor.style.opacity = 0; }
-    const s = reset ? 1 : 0.12 + 0.88 * panelOn;         // folds into the eyes at the edge (a reset only fades in)
-    panel.style.transform = `translateX(${px}px) scale(${s})`;
-    panel.style.opacity = panelOn;
-    tab.style.opacity = tabOn;
-    cursor.style.transform = `translate(${cx - 4}px, ${cy - 3}px)`;
-    cursor.classList.toggle('grabbing', grabbing);
+  // The pointer's show: drag to the side, it folds, point at the eyes, check a word, move away
+  let idleUntil = 0, visible = false, running = false, run = 0, cx = 0, cy = 0;
+  function stop() { idleUntil = performance.now() + 15000; if (running) { run++; running = false; cursor.classList.remove('on', 'grabbing'); screen.querySelectorAll('.peek').forEach(c => c.classList.remove('peek')); } }
+  const sleep = (ms, r) => new Promise((ok, no) => setTimeout(() => r === run ? ok() : no(), ms));
+  const cur = (x, y) => { cx = x; cy = y; cursor.style.transform = `translate(${x - 4}px, ${y - 3}px)`; };
+  const glide = (x, y, ms, r, also) => new Promise((ok, no) => {
+    const x0 = cx, y0 = cy, t0 = performance.now();
+    const f = (now) => {
+      if (r !== run) return no();
+      const k = Math.min(1, (now - t0) / ms), e = k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+      cur(x0 + (x - x0) * e, y0 + (y - y0) * e); also && also(e);
+      k < 1 ? requestAnimationFrame(f) : ok();
+    };
+    requestAnimationFrame(f);
+  });
+  const show = async () => {
+    const r = ++run; running = true;
+    try {
+      const h = home(); Object.assign(s, { x: h.x, y: h.y, edge: null, open: false }); place();
+      cur(W() * .3, H() * .8); cursor.classList.add('on'); await sleep(300, r);
+      const ey = s.y + 18;
+      await glide(s.x + 22, ey, 900, r); cursor.classList.add('grabbing'); await sleep(250, r);
+      const fromX = s.x, toX = W() - PW;
+      panel.classList.add('dragging');
+      await glide(toX + 22, ey, 1100, r, (e) => { s.x = fromX + (toX - fromX) * e; place(); zones[1].classList.toggle('hot', e > .55); });
+      panel.classList.remove('dragging'); zones[1].classList.remove('hot');
+      cursor.classList.remove('grabbing'); s.edge = 'right'; s.open = false; place(); await sleep(700, r);
+      await glide(W() * .45, H() * .55, 900, r); await sleep(700, r);
+      await glide(W() - 20, s.y + 24, 1000, r); s.open = true; place(); await sleep(700, r);
+      const card = panel.querySelector('.card.native'), cr = card.getBoundingClientRect(), dr = screen.getBoundingClientRect();
+      await glide(cr.left - dr.left + 30, cr.top - dr.top + 10, 700, r); card.classList.add('peek'); await sleep(1500, r); card.classList.remove('peek');
+      await glide(W() * .4, H() * .75, 900, r); s.open = false; place(); await sleep(1400, r);
+      cursor.classList.remove('on'); panel.classList.add('fade'); await sleep(450, r);
+      const h2 = home(); Object.assign(s, { x: h2.x, y: h2.y, edge: null, open: false }); place();
+      requestAnimationFrame(() => panel.classList.remove('fade'));
+      await sleep(2600, r);
+    } catch { return; }
+    running = false;
   };
-  requestAnimationFrame(frame);
+  if (!reduced) {
+    new IntersectionObserver(e => { visible = e[0].isIntersecting; if (visible) idleUntil = Math.max(idleUntil, performance.now() + 1200); }, { threshold: .5 }).observe(screen);
+    setInterval(() => { if (visible && !running && !d.busy() && performance.now() > idleUntil) show(); }, 400);
+  }
 }
 
 // For language learners: the pointer clicks the eyes to show the text in your language, then clicks again to blur it.
@@ -485,13 +548,16 @@ if (learn) {
 // Actions: the same selection through each action. It steps through them until a visitor picks one.
 const actDemo = document.querySelector('.act-demo');
 if (actDemo) {
+  // [prompt, results in 简体中文, English, 日本語, own]. The prompts are the app's own first lines (Models.swift): they
+  // never name a language. The one picked on the ring goes with the text as the Target Language (LLMClient.buildMessages).
+  const LANGS = [['简体中文', 'zh'], ['English', 'en'], ['日本語', 'ja']];
   const actions = [
-    ['r0i0', 'Translate the text into 简体中文.', '每一个陌生的单词，都是一扇虚掩的小门。', 'zh'],
-    ['r0i1', 'Sum up the text in one short sentence.', 'New words open new doors.'],
-    ['r0i2', 'Make the text clearer and more natural. Keep its meaning.', 'Each unfamiliar word is a door left slightly open.'],
-    ['r0i3', 'Explain what the text means, in plain words.', 'It’s a metaphor: every new word is a small chance to discover something, if you choose to look it up.'],
-    ['r0i4', 'Write a short, friendly reply to the text.', 'Love this. I’m going to start keeping a list of my doors.'],
-    ['r0i5', 'Pick the hardest word. Give its meaning and an example.', 'ajar (adj.): slightly open. “She left the door ajar so the cat could get in.”', 'en', true],
+    ['Translate the Content into the Target Language.', ['每一个陌生的单词，都是一扇虚掩的小门。', 'Every unfamiliar word is a small door left ajar.', '知らない単語はどれも、少しだけ開いた小さな扉だ。']],
+    ['Summarize the Content in the Target Language.', ['新词，就是新的门。', 'New words open new doors.', '新しい言葉は、新しい扉。']],
+    ['Edit the Content so it reads clearly and naturally in the Target Language.', ['每个陌生的词，都是一扇微微敞开的门。', 'Each unfamiliar word is a door left slightly open.', '見知らぬ言葉はどれも、少しだけ開いた扉のようなもの。']],
+    ['Explain the Content to a language learner. Write the explanation in the Target Language.', ['这是一个比喻：每个新词都是一次发现的小机会，只要你愿意去查。', 'It’s a metaphor: every new word is a small chance to discover something, if you choose to look it up.', '比喩です。新しい言葉はどれも、調べてみれば何かを見つける小さなきっかけになる、ということ。']],
+    ['Write a short, natural reply to the Content in the Target Language, matching its tone and formality.', ['太喜欢了。我要开始记下我遇到的那些门。', 'Love this. I’m going to start keeping a list of my doors.', '素敵ですね。これから自分の「扉」をリストにしていきます。']],
+    ['Make a flashcard for the hardest word in the Content: its meaning in the Target Language and one example sentence.', ['ajar（形容词）：微开的。“She left the door ajar so the cat could get in.” 她把门虚掩着，好让猫进来。', 'ajar (adj.): slightly open. “She left the door ajar so the cat could get in.”', 'ajar（形容詞）：少し開いている。“She left the door ajar so the cat could get in.” 猫が入れるよう、ドアを少し開けておいた。'], true],
   ];
   const promptEl = actDemo.querySelector('.act-prompt .t'), ownEl = actDemo.querySelector('.act-prompt .own');
   const resultBox = actDemo.querySelector('.act-result'), resultEl = resultBox.querySelector('.t');
@@ -513,32 +579,62 @@ if (actDemo) {
       historyEl.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.08)' }, { transform: 'scale(1)' }], { duration: 250 });
     };
   };
-  let current = -1, auto = 0;
+  let current = -1, lng = 0, auto = 0;
+  const btns = [...actDemo.querySelectorAll('.mrow.acts button')], langBtns = [...actDemo.querySelectorAll('.mrow.langs button')], frame = actDemo.querySelector('.mrows');
+  // The pair meets in the middle, or as near it as keeps both rows' real capsules inside the frame (the actions are
+  // wider than it, so mostly the middle)
+  const align = () => {
+    if (current < 0) return;
+    const W = frame.clientWidth, pad = W < 400 ? 4 : 20;
+    const rows = [[btns, current], [langBtns, lng]].map(([bs, i]) => { const f = bs[0], l = bs[bs.length - 1];
+      return { el: f.parentElement, c: bs[i].offsetLeft + bs[i].offsetWidth / 2, s: f.offsetLeft, w: l.offsetLeft + l.offsetWidth - f.offsetLeft }; });
+    const lo = Math.max(...rows.map((r) => r.c - r.s + pad)), hi = Math.min(...rows.map((r) => W - pad - r.w + r.c - r.s));
+    const X = lo <= hi ? Math.min(Math.max(W / 2, lo), hi) : W / 2;
+    rows.forEach((r) => { r.el.style.translate = `${X - r.c}px 0`; });
+  };
+  new ResizeObserver(align).observe(frame);
   const show = (n) => {
     current = n;
-    const [key, prompt, result, lang = 'en', own = false] = actions[n];
-    for (const el of actDemo.querySelectorAll('.act-chain .k')) {
-      const on = el.classList.contains(key);
-      el.setAttribute('fill', el.tagName === 'text' ? (on ? '#fff' : '#333') : (on ? '#1A1A1A' : '#fff'));
-    }
-    promptEl.textContent = prompt;
+    const [prompt, results, own = false] = actions[n], [, lang] = LANGS[lng], result = results[lng];
+    btns.forEach((b, i) => { b.setAttribute('aria-checked', String(i === n)); b.tabIndex = i === n ? 0 : -1; });
+    langBtns.forEach((b, i) => { b.setAttribute('aria-checked', String(i === lng)); b.tabIndex = i === lng ? 0 : -1; });
+    align();
+    promptEl.innerHTML = prompt.replace('Target Language', '<b>Target Language</b>');
     ownEl.hidden = !own;
     resultEl.textContent = result; resultEl.lang = lang;
     resultBox.classList.remove('fresh'); void resultBox.offsetWidth; resultBox.classList.add('fresh');
     clearTimeout(flyTimer); flyTimer = setTimeout(collect, 900);
   };
-  const start = () => { if (!auto && !matchMedia('(prefers-reduced-motion: reduce)').matches) auto = setInterval(() => show((current + 1) % actions.length), 3200); };
+  const start = () => { if (!auto && !matchMedia('(prefers-reduced-motion: reduce)').matches) auto = setInterval(() => { const n = (current + 1) % actions.length; if (!n) lng = (lng + 1) % LANGS.length; show(n); }, 3200); };   // round the actions, then the next language
   const stop = () => { clearInterval(auto); auto = 0; };
-  let shown = false;
+  const takeOver = () => { stop(); auto = -1; };   // a visitor took over
+  let shown = false, onScreen = false;
   new IntersectionObserver((e) => {
-    if (e[0].isIntersecting && !shown) { shown = true; show(0); }
-    if (e[0].isIntersecting && auto !== -1) start(); else if (auto !== -1) stop();
+    onScreen = e[0].isIntersecting;
+    if (onScreen && !shown) { shown = true; show(0); }
+    if (onScreen && auto !== -1) start(); else if (auto !== -1) stop();
   }, { threshold: 0.4 }).observe(actDemo);
-  actDemo.querySelector('.act-chain').addEventListener('click', (e) => {
-    const k = [...e.target.classList].find((c) => /^r\di\d$/.test(c));
-    if (!k) return;
-    stop(); auto = -1;   // a visitor took over
-    show(actions.findIndex((a) => a[0] === k));
+  btns.forEach((b, i) => b.addEventListener('click', () => { takeOver(); show(i); }));
+  langBtns.forEach((b, i) => b.addEventListener('click', () => { takeOver(); lng = i; show(current); }));
+  // ⌥← and ⌥→ step along the ring, and wrap, as in the app (QuickInputState.handle); the keys light up as they are used
+  const keys = Object.fromEntries([...actDemo.querySelectorAll('.act-keys .kb')].map((k) => [k.dataset.k, k]));
+  const flash = (...ks) => ks.forEach((k) => { k.classList.add('down'); setTimeout(() => k.classList.remove('down'), 160); });
+  const step = (d) => { takeOver(); show((current + d + actions.length) % actions.length); };
+  keys['-1'].addEventListener('click', () => { flash(keys.alt, keys['-1']); step(-1); });
+  keys['1'].addEventListener('click', () => { flash(keys.alt, keys['1']); step(1); });
+  keys.alt.addEventListener('click', () => flash(keys.alt));
+  addEventListener('keydown', (e) => {
+    if (!onScreen || !e.altKey || e.metaKey || e.ctrlKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+    if (e.target.closest && e.target.closest('input, textarea, [contenteditable]')) return;
+    e.preventDefault(); const d = e.key === 'ArrowLeft' ? -1 : 1; flash(keys.alt, keys[String(d)]); step(d);
+    btns[current].focus({ preventScroll: true });
+  });
+  // without ⌥, the arrows move between the capsules of the row in focus, as in any radio group
+  frame.addEventListener('keydown', (e) => {
+    if (e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+    e.preventDefault(); const d = e.key === 'ArrowLeft' ? -1 : 1;
+    if (e.target.closest('.langs')) { takeOver(); lng = (lng + d + LANGS.length) % LANGS.length; show(current); langBtns[lng].focus({ preventScroll: true }); }
+    else { step(d); btns[current].focus({ preventScroll: true }); }
   });
 }
 
@@ -547,20 +643,30 @@ for (const link of document.querySelectorAll('a[data-tab]')) {
   link.addEventListener('click', () => { const tab = document.getElementById(link.dataset.tab); if (tab) select(tab); });
 }
 
-// Highlight and keep: the panel's two boxes with the app's selection bubble, for translating, polishing and
-// checking grammar. Select text in either box: Highlight marks the matching part on the other side in yellow,
-// the bookmark keeps the pair in History. Until a visitor selects something, it shows this by itself.
+// Highlight and keep: the panel's two boxes with the app's selection bubble. Select text in either box: Highlight
+// marks the matching part on the other side in yellow, the bookmark keeps the pair in History. Above, a row of
+// languages over a row of actions, picked on their own as on the panel's two rings; both rows slide so the picked
+// language sits over the picked action, and blank, blurred capsules past each end say the rings go on. A grammar
+// check answers in the language it was given, so it takes English. Until a visitor selects something, it shows
+// this by itself.
 const matchDemo = document.querySelector('.match-demo');
 if (matchDemo) {
-  const scenes = [
-    { name: '🔤 Translate', out: '简体中文', lang: 'zh', src: SRC, res: chunked['🔤 Translate']['简体中文'], tour: ['a small door', 'left ajar.', 'a whole room'] },
-    { name: '💅 Polish', out: 'English', lang: 'en', src: SRC, res: chunked['💅 Polish']['English'], tour: ['left ajar.', 'you did not know was there.'] },
-    { name: '✅ Grammar check', out: 'English', lang: 'en', tour: ['words', 'are', 'leaved ajar.'],
-      src: [['Every unfamiliar words', 0], ' ', ['are', 1], ' ', ['a small door', 2], ' ', ['leaved ajar.', 3], ' ', ['Some lead', 4], ' ', ['to nowhere.', 5]],
-      res: [['Every unfamiliar word', 0], ' ', ['is', 1], ' ', ['a small door', 2], ' ', ['left ajar.', 3], ' ', ['Some lead', 4], ' ', ['nowhere.', 5]] },
-  ];
+  const ACTS = ['🔤 Translate', '💅 Polish', '✅ Grammar check'], LANGS = [['简体中文', 'zh'], ['English', 'en'], ['日本語', 'ja']];
+  const GRAMMAR = { tour: ['words', 'are', 'leaved ajar.'],
+    src: [['Every unfamiliar words', 0], ' ', ['are', 1], ' ', ['a small door', 2], ' ', ['leaved ajar.', 3], ' ', ['Some lead', 4], ' ', ['to nowhere.', 5]],
+    res: [['Every unfamiliar word', 0], ' ', ['is', 1], ' ', ['a small door', 2], ' ', ['left ajar.', 3], ' ', ['Some lead', 4], ' ', ['nowhere.', 5]] };
+  const sceneOf = (a, l) => {
+    const name = ACTS[a], [out, lang] = LANGS[l];
+    if (a === 2) return { name, out, lang, ...GRAMMAR };
+    // the parts of the selection this result has, as a visitor would pick them
+    const res = chunked[name][out], has = new Set(res.filter((c) => typeof c !== 'string').map((c) => c[1]));
+    const tour = [[2, 'a small door'], [3, 'left ajar.'], [7, 'a whole room'], [6, 'Others open onto'], [0, 'Every unfamiliar word']].filter(([id]) => has.has(id)).map(([, t]) => t);
+    return { name, out, lang, src: SRC, res, tour: tour.length ? tour : ['a small door'] };
+  };
+  const ghosts = (ws, left) => ws.map((w, i) => `<span class="ghost g${left ? ws.length - 1 - i : i}" style="width:${w}px" aria-hidden="true"></span>`).join('');
+  const row = (cls, label, names, data, lw, rw) => `<div class="mrow ${cls}" role="radiogroup" aria-label="${label}">${ghosts(lw, true)}${names.map((n, i) => `<button type="button" role="radio" aria-checked="false" data-${data}="${i}">${n}</button>`).join('')}${ghosts(rw)}</div>`;
   const tools = inBox.querySelector('b').outerHTML;   // speak and copy, as on the panel's boxes
-  matchDemo.innerHTML = `<div class="scenes" role="tablist">${scenes.map((s, i) => `<button type="button" role="tab" data-i="${i}">${s.name}</button>`).join('')}</div>`
+  matchDemo.innerHTML = `<div class="mrows">${row('langs', 'Language', LANGS.map((l) => l[0]), 'l', [66, 92, 74], [70, 88, 64])}${row('acts', 'Action', ACTS, 'a', [104, 78, 96], [86, 108, 80])}</div>`
     + `<div class="mpanel"><div class="box mbox in"><span></span>${tools}</div><div class="box mbox out"><span></span>${tools}</div></div>`
     + `<div class="mfoot"><div class="act-history">${document.querySelector('.act-history svg')?.outerHTML || ''}History<b>0</b></div></div>`
     + `<p class="hint">Select any words in either box</p>`;
@@ -570,7 +676,7 @@ if (matchDemo) {
   const spans = { in: matchDemo.querySelector('.mbox.in span'), out: matchDemo.querySelector('.mbox.out span') };
   const hist = matchDemo.querySelector('.act-history'), histCount = hist.querySelector('b');
   let kept = 0;
-  let scene = scenes[0], sel = null, auto = 0, at = 0, touched = false, visible = false;
+  let act = 0, lng = 0, wantLng = 0, scene = sceneOf(0, 0), sel = null, auto = 0, at = 0, touched = false, visible = false;
   const memory = new Map();
   const chunksOf = (side) => side === 'in' ? scene.src : scene.res;
   const paint = (side, ids) => {
@@ -661,13 +767,27 @@ if (matchDemo) {
   };
   const step = () => select(scene.tour[at++ % scene.tour.length]);
   const run = () => { clearInterval(auto); if (visible && !touched && !reduced()) { step(); auto = setInterval(step, 2600); } };
-  const pickScene = (i) => {
-    scene = scenes[i]; at = 0; hide();
-    matchDemo.querySelectorAll('.scenes button').forEach((b, n) => b.setAttribute('aria-selected', String(n === i)));
-    run();
+  const actBtns = [...matchDemo.querySelectorAll('.mrow.acts button')], langBtns = [...matchDemo.querySelectorAll('.mrow.langs button')];
+  // The pair meets in the middle, or as near it as keeps both rows' real capsules inside the frame
+  const align = () => {
+    const W = matchDemo.querySelector('.mrows').clientWidth, pad = W < 400 ? 4 : 20;
+    const rows = [[actBtns, act], [langBtns, lng]].map(([bs, i]) => { const f = bs[0], l = bs[bs.length - 1];
+      return { el: f.parentElement, c: bs[i].offsetLeft + bs[i].offsetWidth / 2, s: f.offsetLeft, w: l.offsetLeft + l.offsetWidth - f.offsetLeft }; });
+    const lo = Math.max(...rows.map((r) => r.c - r.s + pad)), hi = Math.min(...rows.map((r) => W - pad - r.w + r.c - r.s));
+    const X = lo <= hi ? Math.min(Math.max(W / 2, lo), hi) : (lo + hi) / 2;
+    rows.forEach((r) => { r.el.style.translate = `${X - r.c}px 0`; });
   };
-  matchDemo.querySelector('.scenes').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) pickScene(+b.dataset.i); });
+  const pickScene = (a, l) => {
+    if (a !== 2) wantLng = l; else l = 1;   // a grammar check stays in English; leaving it brings back your language
+    act = a; lng = l; scene = sceneOf(a, l); at = 0; hide(); getSelection().removeAllRanges();
+    actBtns.forEach((b, n) => b.setAttribute('aria-checked', String(n === a)));
+    langBtns.forEach((b, n) => { b.setAttribute('aria-checked', String(n === l)); b.disabled = a === 2 && n !== 1; });
+    align(); run();
+  };
+  new ResizeObserver(align).observe(matchDemo);
+  actBtns.forEach((b, i) => b.addEventListener('click', () => { touched = true; pickScene(i, wantLng); }));
+  langBtns.forEach((b, i) => b.addEventListener('click', () => { touched = true; pickScene(act, i); }));
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && !mb.hidden) hide(); });
   new IntersectionObserver((e) => { visible = e[0].isIntersecting; if (!visible) { clearInterval(auto); getSelection().removeAllRanges(); } else run(); }, { threshold: 0.5 }).observe(matchDemo);
-  pickScene(0);
+  pickScene(0, 0);
 }

@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light dark;
   --ink: #1A1A1A; --text: #4A4A4A; --muted: #666; --ground: #FAFAF9; --line: #E6E5E1; --stage: #E7E6E3;
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Inter, "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
 }
@@ -54,7 +55,7 @@ kbd.space { padding: 5px 24px; }
 
 .qp { position: absolute; left: 300px; top: 382px; width: 546px; height: 255px; font-family: var(--sans); }
 .qp-rings { position: absolute; inset: 0; overflow: visible; font-family: var(--sans); }
-.box { position: absolute; left: 85px; width: 376px; min-height: 40px; border-radius: 20px; background: rgba(255,255,255,.933); border: 1px solid rgba(200,200,200,.2); box-shadow: 0 0 10px #fff; display: flex; align-items: center; padding: 10px 64px 10px 16px; font-size: 13px; line-height: 18px; color: var(--ink); overflow: hidden; box-sizing: border-box; }
+.box { position: absolute; left: 85px; width: 376px; min-height: 40px; border-radius: 24px; /* min(24, height / 2), as the app draws it (QuickInputView), so the boxes share their centres with the rings */ background: rgba(255,255,255,.933); border: 1px solid rgba(200,200,200,.2); box-shadow: 0 0 10px #fff; display: flex; align-items: center; padding: 10px 64px 10px 16px; font-size: 13px; line-height: 18px; color: var(--ink); overflow: hidden; box-sizing: border-box; }
 .box.in { top: 84px; } .box.out { top: 131px; }
 .qp { transition: opacity .2s; }
 .qp.closed { opacity: 0; pointer-events: none; }
@@ -64,7 +65,7 @@ kbd.space { padding: 5px 24px; }
 .keys kbd { cursor: pointer; }
 .box b { position: absolute; right: 10px; top: 8px; display: flex; color: #888; }
 .box b svg { width: 24px; height: 24px; padding: 5px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.hero-eye { position: absolute; right: 44px; top: 60px; }
+.hero-eye { position: absolute; left: 876px; top: 60px; width: 216px; z-index: 2; }
 .replay { display: block; margin: 12px auto 0; border: 0; background: none; color: var(--muted); font: 13px var(--sans); cursor: pointer; padding: 12px; min-height: 44px; }
 .replay:hover { color: var(--ink); }
 
@@ -106,6 +107,10 @@ kbd.space { padding: 5px 24px; }
 .card.native:hover::after, .eye.revealed .card.native::after { opacity: 0; }
 .ai { width: 24px; height: 24px; flex: none; border-radius: 4px; background: var(--act); color: var(--actText); display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 1px 1px rgba(0,0,0,.05); }
 .ai.two { background: var(--act2); }
+/* On the right half of the screen the entries hang from the right edge, and their icons read right to left
+   (EyeView.row: frame.minX past the screen's middle). The hero's panel sits there; the docking one moves there. */
+.eye.rside .entry { align-items: flex-end; }
+.eye.rside .ai:not(.two) svg { transform: scaleX(-1); }
 .ai svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 
 .steps { max-width: 1200px; margin: 0 auto; padding: 0 32px 112px; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 24px; }
@@ -154,17 +159,35 @@ footer { max-width: 1200px; margin: 0 auto; padding: 0 32px 48px; display: flex;
 
 
 /* The eye panel docking to the edge of the screen (EyePlacement) */
-.dock-screen { position: relative; width: 100%; max-width: 520px; aspect-ratio: 520 / 340; border-radius: 14px; background: #CFCDC7; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(0,0,0,.06); container-type: inline-size; }
-.menubar { position: absolute; inset: 0 0 auto 0; height: 22px; background: rgba(255,255,255,.55); display: flex; align-items: center; gap: 10px; padding: 0 10px; font-size: 11px; }
+.dock-screen { position: relative; width: 100%; max-width: 560px; height: 360px; border-radius: 10px; overflow: hidden; background: radial-gradient(120% 90% at 20% 10%, #E9E4DA 0%, #D9D3C8 45%, #C9C3B8 100%); box-shadow: inset 0 0 0 1px rgba(0,0,0,.06); touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.menubar { position: absolute; inset: 0 0 auto 0; height: 22px; background: rgba(255,255,255,.45); display: flex; align-items: center; gap: 10px; padding: 0 10px; font-size: 11px; }
 .menubar span { width: 10px; height: 10px; border-radius: 3px; background: #1A1A1A; }
-.menubar i { width: 34px; height: 6px; border-radius: 3px; background: rgba(0,0,0,.18); }
-.dock-panel { z-index: 1; position: absolute; top: 44px; left: 0; width: 216px; transform-origin: calc(100% - 20px) 24px; will-change: transform, opacity; }
-.dock-panel .eye { pointer-events: none; }
-.dock-tab { position: absolute; top: 44px; right: 0; width: 40px; height: 48px; display: flex; align-items: center; justify-content: center; opacity: 0; will-change: opacity; }
-.dock-cursor { z-index: 2; position: absolute; top: 0; left: 0; width: 20px; height: 20px; will-change: transform; }
+.menubar i { width: 34px; height: 6px; border-radius: 3px; background: rgba(0,0,0,.16); }
+.dock-win { position: absolute; left: 6%; top: 50px; width: 52%; bottom: -12px; border-radius: 10px; background: #fff; box-shadow: 0 0 0 .5px rgba(0,0,0,.1), 0 16px 40px rgba(0,0,0,.12); padding: 48px 8% 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; }
+.dock-win i { height: 8px; border-radius: 4px; background: #ECEBE8; } .dock-win i:nth-child(1) { width: 70%; height: 14px; margin-bottom: 10px; background: #E2E1DD; } .dock-win i:nth-child(4) { width: 85%; } .dock-win i:nth-child(6) { width: 60%; }
+.dock-zone { position: absolute; top: 22px; bottom: 0; width: 80px; opacity: 0; transition: opacity .15s; pointer-events: none; }
+.dock-zone.l { left: 0; background: linear-gradient(90deg, rgba(0,0,0,.08), transparent); } .dock-zone.r { right: 0; background: linear-gradient(270deg, rgba(0,0,0,.08), transparent); }
+.dock-zone.hot { opacity: 1; }
+.dock-panel { z-index: 1; position: absolute; left: 0; top: 0; width: 216px; transition: transform .18s ease, opacity .18s ease; transform-origin: 22px 24px; }
+.dockable { transition: transform .18s ease, opacity .18s ease; transform-origin: 22px 24px; }
+.dockable.dragging { transition: none; }
+.dockable.folded { transform: scale(.12); opacity: 0; pointer-events: none; }
+.dockable.right { transform-origin: calc(100% - 20px) 24px; } .dockable.left { transform-origin: 20px 24px; }
+.dock-panel.fade { transition: opacity .4s ease; opacity: 0; }
+.dockable .eye-toggle { cursor: grab; touch-action: none; }
+.dockable .eye-toggle img { transition: transform .1s; pointer-events: none; } .dockable .eye-toggle.pressed img { transform: scale(.85); }
+.dockable .pb.l[aria-label="Move"] { cursor: grab; touch-action: none; }
+.dock-panel .card.native.peek span { filter: none; } .dock-panel .card.native.peek::after { opacity: 0; }
+.dock-tab { z-index: 1; position: absolute; width: 40px; height: 48px; display: flex; align-items: center; justify-content: center; opacity: 0; pointer-events: none; transition: opacity .18s; }
+.dock-tab.on { opacity: 1; pointer-events: auto; }
+.dock-cursor { z-index: 3; position: absolute; top: 0; left: 0; width: 20px; height: 20px; opacity: 0; pointer-events: none; transition: opacity .3s; }
+.dock-cursor.on { opacity: 1; }
 .dock-cursor svg { position: absolute; inset: 0; width: 20px; height: 20px; }
 .dock-cursor .grab, .dock-cursor.grabbing .arrow { display: none; }
 .dock-cursor.grabbing .grab { display: block; }
+.dock-hint { margin: 0; font-size: 13px; color: #8A8A86; text-align: center; } .dock-hint .coarse { display: none; }
+@media (pointer: coarse) { .dock-hint .fine { display: none; } .dock-hint .coarse { display: inline; } }
+@media (max-width: 600px) { .dock-win { width: 70%; } }
 
 /* Tour of the windows */
 .tour { max-width: 1136px; margin: 0 auto; padding: 0 32px 112px; }
@@ -296,12 +319,20 @@ footer { max-width: 1200px; margin: 0 auto; padding: 0 32px 48px; display: flex;
 .act-demo .lbl { display: block; font-family: var(--sans); margin-bottom: 4px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #9A9A96; }
 .act-src { align-self: stretch; padding: 12px 16px; border-radius: 14px; background: #fff; font: 16px/1.5 Georgia, "Times New Roman", serif; color: #2A2A2A; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
 .act-chain .k { cursor: pointer; transition: fill .15s; }
-.act-card { align-self: stretch; min-height: 132px; padding: 14px 16px; border-radius: 14px; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+.act-card { align-self: stretch; min-height: 88px; padding: 14px 16px; border-radius: 14px; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
 .act-card p { margin: 0; }
-.act-prompt { font-size: 13px; color: #6B6B68; line-height: 1.5; }
+.act-prompt { align-self: stretch; margin: 6px 0 -4px !important; padding: 0 16px; min-height: 42px; font-size: 13px; color: #6B6B68; line-height: 1.5; text-align: center; }
+.act-prompt .lbl { margin-bottom: 2px; }
+.act-prompt b { font-weight: 600; color: #333; }   /* the slot the language row fills */
+.mrows.one { align-self: stretch; margin-bottom: 0; }
+.act-keys { display: flex; align-items: center; gap: 6px; margin-top: -4px; font: 12px var(--sans); color: #8A8A86; }
+.act-keys span { margin-left: 4px; }
+.act-keys .kb { min-width: 30px; height: 26px; padding: 0 8px; border: 1px solid #D6D5D0; border-bottom-width: 2px; border-radius: 7px; background: #fff; font: 500 13px var(--sans); color: #333; cursor: pointer; }
+.act-keys .kb.down { transform: translateY(1px); border-bottom-width: 1px; background: #EDEDEA; }
+.act-keys .kb:focus-visible { outline: 2px solid #1A1A1A; outline-offset: 2px; }
 .act-prompt .own { text-decoration: none; display: inline-block; margin-left: 8px; padding: 1px 8px; border: 1px dashed #B8B7B2; border-radius: 10px; font-size: 11px; color: #6B6B68; }
 .act-prompt .own[hidden] { display: none; }
-.act-result { margin-top: 12px !important; padding-top: 12px; border-top: 1px solid #EEEEEC; font-size: 15px; line-height: 1.55; color: var(--ink); }
+.act-result { font-size: 15px; line-height: 1.55; color: var(--ink); }
 .act-result .t { display: block; }
 .act-result.fresh .t { animation: act-in .35s ease-out; }
 @keyframes act-in { from { opacity: 0; transform: translateY(4px); } }
@@ -336,9 +367,128 @@ footer { max-width: 1200px; margin: 0 auto; padding: 0 32px 48px; display: flex;
 
 /* Highlight and keep: the panel's boxes with the selection bubble */
 .match-demo { position: relative; width: min(100%, 420px); display: flex; flex-direction: column; gap: 14px; font-family: var(--sans); }
-.match-demo .scenes { display: flex; gap: 4px; align-self: center; padding: 4px; border-radius: 18px; background: rgba(0,0,0,.06); }
-.match-demo .scenes button { padding: 6px 12px; border: 0; border-radius: 14px; background: none; font: 500 12px var(--sans); color: #555; cursor: pointer; white-space: nowrap; }
-.match-demo .scenes button[aria-selected="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+/* A row of languages over a row of actions; both slide so the picked pair meets, blank blurred capsules past each end */
+.mrows { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-bottom: 18px; padding: 3px 0; overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 20px, #000 calc(100% - 20px), transparent); mask-image: linear-gradient(90deg, transparent, #000 20px, #000 calc(100% - 20px), transparent); }
+.mrow { position: relative; display: flex; gap: 5px; width: max-content; transition: translate .45s cubic-bezier(.3,.8,.3,1); }
+.mrow button { height: 26px; padding: 0 12px; border: 0; border-radius: 13px; display: inline-flex; align-items: center; font: 500 12px var(--sans); white-space: nowrap; background: #fff; color: #333; cursor: pointer; transition: background .15s, color .15s, opacity .15s; }
+.mrow button[aria-checked="true"] { background: #1A1A1A; color: #fff; }
+.mrow button:not([aria-checked="true"]):hover { background: #F0F0F0; }
+.mrow button:disabled { opacity: .4; cursor: default; background: #fff; }
+.mrow button:focus-visible { outline: 2px solid #1A1A1A; outline-offset: 2px; }
+.mrow .ghost { flex: none; height: 26px; border-radius: 13px; background: #fff; pointer-events: none; }
+.mrow .g0 { opacity: .7; filter: blur(1.5px); } .mrow .g1 { opacity: .45; filter: blur(3px); } .mrow .g2 { opacity: .25; filter: blur(4.5px); }
+@media (max-width: 500px) { .mrows { -webkit-mask-image: linear-gradient(90deg, transparent, #000 4px, #000 calc(100% - 4px), transparent); mask-image: linear-gradient(90deg, transparent, #000 4px, #000 calc(100% - 4px), transparent); } }
 .mpanel { display: flex; flex-direction: column; gap: 7px; padding: 10px; border-radius: 30px; background: rgba(238,238,236,.9); box-shadow: 0 0 5px rgba(80,80,80,.2); }
 .match-demo .mbox { position: relative; left: auto; top: auto; width: auto; }
 .match-demo .hint { margin: 0; font-size: 12px; color: #8A8A86; text-align: center; }
+.stage .dock-zone { top: 0; } .stage .dock-tab { z-index: 3; }
+
+/* Dark: follows the Mac's appearance. The panels take Risee's own dark palette (QuickInputView, EyeView, SelectionBubble):
+   capsules #1A1A1A with #BBBBBB text, the picked one #CCCCCC, boxes rgba(26,26,26,.933), the match in TextTint's dark yellow. */
+@media (prefers-color-scheme: dark) {
+  :root { --ink: #EDEDEB; --text: #B3B3AF; --muted: #8E8E89; --ground: #161615; --line: #2E2E2C; --stage: #232322; }
+  .nav nav a:not(.btn) { color: #A5A5A0; }
+  .btn.dark { background: #EDEDEB; color: #161615; }
+  .btn.light { background: #2A2A28; color: var(--ink); border-color: #3A3A38; }
+  .btn.white { background: #EDEDEB; color: #161615; }
+  .hero-icon { filter: drop-shadow(0 12px 24px rgba(0,0,0,.5)); }
+
+  /* the hero's desk */
+  .window { background: #1E1E1E; box-shadow: 0 0 0 .5px rgba(255,255,255,.1), 0 18px 50px rgba(0,0,0,.5); }
+  .chrome { border-bottom-color: #2C2C2B; } .chrome i { background: #3A3A38; } .chrome span { background: #2A2A28; color: #8E8E89; }
+  article { color: #D8D8D6; } article .kicker { color: #8E8E89; } article .faded { color: #6E6E6A; }
+  mark { background-image: linear-gradient(#3F638B, #3F638B); }
+  kbd { background: #2A2A28; border-color: #444441; color: var(--ink); }
+  @keyframes press { 50% { transform: translateY(2px); background: #3A3A38; border-bottom-width: 1px; } }
+
+  /* the quick panel: its SVG is drawn in the light palette (panel.mjs); these are the dark values of the same colours */
+  .box { background: rgba(26,26,26,.933); border-color: rgba(60,60,60,.2); box-shadow: 0 0 10px rgba(0,0,0,.35); color: #F0F0F0; }
+  .box span::selection, .box mark::selection { background: #3F638B; }
+  .box mark.match { background: rgba(255,204,0,.38); }
+  :is(.qp-rings, .pick-chain) [fill="#FFFFFF"], :is(.qp-rings, .pick-chain) [fill="#fff"] { fill: #1A1A1A; }
+  :is(.qp-rings, .pick-chain) [stroke="#FFFFFF"], :is(.qp-rings, .pick-chain) [stroke="#fff"] { stroke: #1A1A1A; }
+  :is(.qp-rings, .pick-chain) [fill="#333333"], :is(.qp-rings, .pick-chain) [fill="#333"] { fill: #BBBBBB; }
+  :is(.qp-rings, .pick-chain) [stroke="#333333"] { stroke: #BBBBBB; }
+  .qp-rings [fill="#1A1A1A"] { fill: #CCCCCC; } .qp-rings [stroke="#1A1A1A"] { stroke: #CCCCCC; }
+  .qp-rings [fill="#BBBBBB"] { fill: #444444; } .qp-rings [stroke="#BBBBBB"] { stroke: #444444; }
+  .qp-rings [fill="#555555"] { fill: #888888; }
+  .qp-rings [fill="rgba(220,220,220,0.2)"] { fill: rgba(60,60,60,.2); } .qp-rings [stroke="rgba(220,220,220,0.2)"] { stroke: rgba(60,60,60,.2); }
+  .qp-rings [fill="rgba(220,220,220,0.95)"] { fill: rgba(44,44,44,.95); }
+  .qp-rings [fill="rgba(238,238,236,0.9)"] { fill: rgba(34,34,34,.9); } .qp-rings [stroke="rgba(238,238,236,0.9)"] { stroke: rgba(34,34,34,.9); }
+  .pick-chain [stroke="rgba(220,220,220,0.55)"] { stroke: rgba(60,60,60,.55); }
+  .qp-rings [flood-color="rgb(80,80,80)"] { flood-color: rgb(0,0,0); }
+  .qp .cap.on .cap-fill { fill: #CCCCCC; } .qp .cap.on .cap-text { fill: #1A1A1A; }
+  .qp .cap:not(.on):hover .cap-fill { fill: #666666; } .qp .cap:not(.on):hover .cap-text { fill: #fff; }
+  .qp.lang-picked .lang-marker { fill: #CCCCCC; stroke: #CCCCCC; }
+
+  /* the eye panel takes its dark colours (EyeView), as on a dark Mac */
+  .eye { --border: rgba(156,163,175,.5); --card: #fff; --cardText: #000; --index: #6B7280; --act: #fff; --act2: #CBCBCB; --actText: #1F2937; --pill: rgba(255,255,255,.933); --pillText: #1A1A1A; --pillBorder: rgba(200,200,200,.2); --hover: #D1D5DB; --veil: rgba(255,255,255,.2); }
+  .dock-tab img { filter: invert(1); }   /* folded on a dark desk; open, the panel's own eyes keep their colours */
+
+  .steps > div { background: #1E1E1D; border-color: #2C2C2B; }
+  .step-vis.sel p { background: #2A2A28; color: #D8D8D6; }
+  @keyframes step-press { 0%, 30%, 48%, 100% { transform: none; background: #2A2A28; border-bottom-width: 3px; } 36%, 42% { transform: translateY(2px); background: #3A3A38; border-bottom-width: 1px; } }
+  @keyframes pick-a { 0%, 21% { fill: #1A1A1A; } 23%, 94% { fill: #CCCCCC; } 97%, 100% { fill: #1A1A1A; } }
+  @keyframes pick-a-text { 0%, 21% { fill: #BBBBBB; } 23%, 94% { fill: #1A1A1A; } 97%, 100% { fill: #BBBBBB; } }
+  @keyframes pick-l { 0%, 49% { fill: #1A1A1A; } 51%, 94% { fill: #CCCCCC; } 97%, 100% { fill: #1A1A1A; } }
+  @keyframes pick-l-text { 0%, 49% { fill: #BBBBBB; } 51%, 94% { fill: #1A1A1A; } 97%, 100% { fill: #BBBBBB; } }
+  .pick-out { background: rgba(26,26,26,.933); box-shadow: 0 0 10px rgba(0,0,0,.35); }
+
+  .copy ul { color: #C5C5C1; }
+  .visual.black { background: #0B0B0B; box-shadow: inset 0 0 0 1px #262624; }
+  .own { background: #2A2A28; color: #C5C5C1; border-color: #555; }
+  figcaption { color: #6E6E6A; }
+  .points > div { border-top-color: #2E2E2C; }
+  .download { background: #232322; color: #F0F0F0; }
+  .brew code { background: #161615; }
+
+  /* the docking desk */
+  .dock-screen { background: radial-gradient(120% 90% at 20% 10%, #3A3936 0%, #262523 50%, #181817 100%); box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); }
+  .menubar { background: rgba(0,0,0,.3); color: #EEE; } .menubar span { background: #EEE; } .menubar i { background: rgba(255,255,255,.18); }
+  .dock-win { background: #1E1E1E; box-shadow: 0 0 0 .5px rgba(255,255,255,.14), 0 16px 40px rgba(0,0,0,.5); }
+  .dock-win i { background: #2A2A2A; } .dock-win i:nth-child(1) { background: #333; }
+  .dock-zone.l { background: linear-gradient(90deg, rgba(255,255,255,.08), transparent); } .dock-zone.r { background: linear-gradient(270deg, rgba(255,255,255,.08), transparent); }
+  .dock-hint, .match-demo .hint { color: #77776F; }
+
+  /* the windows, in macOS's dark appearance */
+  .tour-tabs { background: #262624; } .tour-tabs button { color: #A5A5A0; }
+  .tour-tabs button[aria-selected="true"] { background: #3A3A38; color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+  .mac { --sep: rgba(255,255,255,.1); color: #E5E5E5; }
+  .win { background: #282828; box-shadow: 0 0 0 .5px rgba(255,255,255,.18), 0 22px 60px rgba(0,0,0,.55); }
+  .titlebar, .prefs-tabs { background: #323232; }
+  .pop { background: #4A4A4A; box-shadow: 0 0 0 .5px rgba(255,255,255,.12), 0 1px 1px rgba(0,0,0,.3); } .pop .ic { color: #BBB; }
+  .tbtn { color: #AAA; } .search { color: #999; background: rgba(255,255,255,.08); }
+  .prefs-tabs span { color: #AAA; } .prefs-tabs .on { background: rgba(255,255,255,.1); color: #3B9BFF; }
+  .fieldbox, .tf { background: #1E1E1E; box-shadow: 0 0 0 .5px rgba(255,255,255,.15); }
+  .emoji { box-shadow: 0 0 0 .5px rgba(255,255,255,.15); }
+  .pm span { color: #AAA; } .prompt { color: #E5E5E5; }
+  .keys-pane { background: #242424; }
+  .seg { background: rgba(255,255,255,.1); } .seg .on { background: #636363; box-shadow: 0 1px 2px rgba(0,0,0,.3); }
+  .form { background: #2E2E2E; box-shadow: 0 0 0 .5px rgba(255,255,255,.1); } .form .row + .row { border-top-color: rgba(255,255,255,.08); }
+  .secure { color: #CCC; } .key a { color: #3B9BFF; } .foot { color: #999; }
+  .btnm { background: #5A5A5A; box-shadow: 0 0 0 .5px rgba(255,255,255,.1); } .ok { color: #32D74B; }
+  .cap { color: #999; } .cap em { color: #777; }
+  .hbox { background: rgba(255,255,255,.04); box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); } .hb { color: #999; }
+  .langcap { background: rgba(255,255,255,.1); }
+
+  /* Actions and Highlight */
+  .act-demo .lbl { color: #7A7A76; }
+  .act-src, .act-card, .act-history, .act-fly { background: #2A2A28; color: #D8D8D6; box-shadow: 0 1px 2px rgba(0,0,0,.3); }
+  .act-result { color: var(--ink); }
+  .act-prompt { color: #9A9A96; } .act-prompt b { color: #D8D8D6; } .act-prompt .own { border-color: #555; color: #9A9A96; }
+  .act-keys { color: #77776F; }
+  .act-keys .kb { background: #2A2A28; border-color: #444441; color: #D8D8D6; } .act-keys .kb.down { background: #3A3A38; }
+  .act-keys .kb:focus-visible, .mrow button:focus-visible { outline-color: #CCCCCC; }
+  .act-history { color: #C5C5C1; } .act-history b { background: #EDEDEB; color: #161615; }
+  .act-add { border-color: #555; color: #C5C5C1; } .act-add:hover { background: #2A2A28; }
+  .mrow button { background: #1A1A1A; color: #BBBBBB; box-shadow: 0 0 0 1px rgba(255,255,255,.06); }
+  .mrow button[aria-checked="true"] { background: #CCCCCC; color: #1A1A1A; }
+  .mrow button:not([aria-checked="true"]):hover { background: #2A2A2A; }
+  .mrow button:disabled { background: #1A1A1A; }
+  .mrow .ghost { background: #2A2A2A; }
+  .mpanel { background: rgba(34,34,34,.9); box-shadow: 0 0 5px rgba(0,0,0,.5); }
+  .sel-bubble { background: #CCCCCC; color: #1A1A1A; box-shadow: 0 1px 8px rgba(0,0,0,.5); }
+  .sel-bubble button:hover { background: rgba(0,0,0,.1); } .sel-bubble button.on { color: rgb(158,102,0); }
+  .sel-bubble i { border-top-color: #CCCCCC; } .sel-bubble.below i { border-bottom-color: #CCCCCC; }
+}

@@ -60,15 +60,19 @@ export function historyWindow() {
 </div>`;
 }
 
-// The eye panel, dropped at a screen edge, docks there and shrinks to a pair of eyes (EyePlacement.dockedSize,
-// 40 × 48); it opens again under the mouse and folds when the mouse leaves. page.js plays it.
+// The eye panel on a desktop, to handle (EyePlacement): drag it by its eyes or the hand; dropped within 80 points of a
+// side it docks there and folds into a pair of eyes (dockedSize 40 × 48). Point at the eyes and it opens; move away
+// and it folds back. A pointer shows this until someone touches it. page.js runs it.
 export function dockDemo(eyePanelHtml) {
-  return `<div class="dock-screen" role="img" aria-label="The eye panel is dragged by its eyes to the right edge of the screen, folds into a pair of eyes there, and opens again when the pointer reaches it">
+  return `<div class="dock-screen" role="group" aria-label="Risee's eye panel on a desktop. Drag it by its eyes to either side of the screen and it folds into a pair of eyes; point at them and it opens again.">
   <div class="menubar" aria-hidden="true"><span></span><b>Risee</b><i></i><i></i><i></i></div>
+  <div class="dock-win" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <div class="dock-zone l" aria-hidden="true"></div><div class="dock-zone r" aria-hidden="true"></div>
   <div class="dock-panel">${eyePanelHtml}</div>
-  <div class="dock-tab"><img src="img/eyes_closed.png" alt="" width="24" height="24"></div>
+  <div class="dock-tab" aria-hidden="true"><img src="img/eyes_closed.png" alt="" width="24" height="24"></div>
   <span class="dock-cursor" aria-hidden="true"><svg class="arrow" viewBox="0 0 24 24"><path d="M5 3l14 8-6 1.6L10 19z" fill="#111" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg><svg class="grab" viewBox="0 0 24 24"><g fill="#fff" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11.5V9a2 2 0 0 0-2-2 2 2 0 0 0-2 2v1.4"/><path d="M14 10V8a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"/><path d="M10 9.9V9a2 2 0 0 0-2-2 2 2 0 0 0-2 2v5"/><path d="M6 14a2 2 0 0 0-2-2 2 2 0 0 0-2 2"/><path d="M18 11a2 2 0 1 1 4 0v3a8 8 0 0 1-8 8h-4a8 8 0 0 1-8-8 2 2 0 1 1 4 0"/></g><g fill="none" stroke="#111" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11.5V9a2 2 0 0 0-2-2 2 2 0 0 0-2 2v1.4"/><path d="M14 10V8a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"/><path d="M10 9.9V9a2 2 0 0 0-2-2 2 2 0 0 0-2 2v5"/><path d="M6 14a2 2 0 0 0-2-2 2 2 0 0 0-2 2"/><path d="M18 11a2 2 0 1 1 4 0v3a8 8 0 0 1-8 8h-4a8 8 0 0 1-8-8 2 2 0 1 1 4 0"/></g></svg></span>
-</div>`;
+</div>
+<p class="dock-hint"><span class="fine">Drag the panel by its eyes to a side, then point at the eyes.</span><span class="coarse">Drag the panel by its eyes to a side, then tap the eyes.</span></p>`;
 }
 
 // For language learners: one eye panel, and a pointer that clicks its eyes to show the text in your language, then
