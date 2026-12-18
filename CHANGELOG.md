@@ -4,6 +4,7 @@
 
 - **Words you saved before are marked.** In the quick panel, a word or phrase you once saved to History with the bookmark gets a pale yellow background, lighter than a highlighted match, wherever it shows up again, in the input or the result. Select it, and the bubble shows on its left what it was paired with in History. Click that to open History at the entry.
 - The bookmark on saved entries in History is yellow, like the bookmark in the bubble.
+- Searching History marks what it found in each entry.
 - **Settings → Shortcuts.** Change the shortcut that opens the quick panel (⇧⌥Space) if another app uses it. Risee warns when macOS or another app already has the one you pick. The page also lists the keys that work inside the quick panel: ⌥ + arrows, Return and Esc.
 
 ## 1.0.4

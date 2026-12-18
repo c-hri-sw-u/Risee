@@ -92,7 +92,7 @@ struct HistoryView: View {
     private var list: some View {
         List {
             ForEach(entries) { e in
-                HistoryRow(entry: e, inTrash: showTrash) { pendingDelete = e }
+                HistoryRow(entry: e, inTrash: showTrash, search: search) { pendingDelete = e }
                 .id(e.id)
                 .listRowSeparator(.hidden)
                 .listRowBackground(RoundedRectangle(cornerRadius: 8)
