@@ -74,7 +74,7 @@ struct Shortcut: Codable, Equatable {
             kVK_Tab: ("⇥", "\t"),
             kVK_Delete: ("⌫", "\u{8}"),
             kVK_ForwardDelete: ("⌦", "\u{7f}"),
-            kVK_Escape: ("⎋", "\u{1b}"),
+            kVK_Escape: ("Esc", "\u{1b}"),
             kVK_LeftArrow: ("←", String(UnicodeScalar(NSLeftArrowFunctionKey)!)),
             kVK_RightArrow: ("→", String(UnicodeScalar(NSRightArrowFunctionKey)!)),
             kVK_UpArrow: ("↑", String(UnicodeScalar(NSUpArrowFunctionKey)!)),
