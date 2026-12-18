@@ -96,7 +96,7 @@ struct HistoryView: View {
                 .id(e.id)
                 .listRowSeparator(.hidden)
                 .listRowBackground(RoundedRectangle(cornerRadius: 8)
-                    .fill(Color.accentColor.opacity(marked == e.id ? 0.15 : 0)).padding(.horizontal, 6))
+                    .fill(Color(nsColor: .systemYellow).opacity(marked == e.id ? 0.22 : 0)).padding(.horizontal, 6))
                 .contextMenu {
                     Button("Copy Result") {
                         NSPasteboard.general.clearContents()
