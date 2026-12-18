@@ -68,54 +68,11 @@ struct HistoryView: View {
         }
     }
 
+    // The toolbar and search go on the outermost view. On the List inside the reader, macOS 27
+    // drew the toolbar buttons without their glass.
     var body: some View {
         ScrollViewReader { proxy in
-            list.task(id: focus.token) { await reveal(proxy) }
-        }
-    }
-
-    /// Shows the entry that was asked for: everything that could hide it is turned off, then it is
-    /// scrolled to and marked for a moment.
-    private func reveal(_ proxy: ScrollViewProxy) async {
-        guard let id = focus.id, model.history.contains(where: { $0.id == id }) else { return }
-        let trashed = model.history.first { $0.id == id }?.deletedAt != nil
-        if !search.isEmpty { search = "" }
-        if filter != "__all__" { filter = "__all__" }
-        if showTrash != trashed { showTrash = trashed }
-        try? await Task.sleep(nanoseconds: 100_000_000)   // let the list show it first
-        withAnimation { proxy.scrollTo(id, anchor: .center) }
-        marked = id
-        try? await Task.sleep(nanoseconds: 1_600_000_000)
-        withAnimation(.easeOut(duration: 0.6)) { if marked == id { marked = nil } }
-    }
-
-    private var list: some View {
-        List {
-            ForEach(entries) { e in
-                HistoryRow(entry: e, inTrash: showTrash, search: search) { pendingDelete = e }
-                .id(e.id)
-                .listRowSeparator(.hidden)
-                .listRowBackground(RoundedRectangle(cornerRadius: 8)
-                    .fill(Color.accentColor.opacity(marked == e.id ? 0.15 : 0)).padding(.horizontal, 6))
-                .contextMenu {
-                    Button("Copy Result") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(e.output, forType: .string)
-                    }
-                    .disabled(e.output.isEmpty)
-                    Button(Speech.shared.playingId == "history-out-\(e.id)" ? "Stop Speaking" : "Speak Result") {
-                        Speech.shared.toggle(e.output, languageId: e.outputLanguageId, id: "history-out-\(e.id)")
-                    }
-                    .disabled(e.output.isEmpty)
-                    Divider()
-                    if showTrash {
-                        Button("Restore") { model.restoreHistory(id: e.id) }
-                        Button("Delete Forever…", role: .destructive) { pendingDelete = e }
-                    } else {
-                        Button("Move to Trash", role: .destructive) { model.trashHistory(id: e.id) }
-                    }
-                }
-            }
+            List { rows }.task(id: focus.token) { await reveal(proxy) }
         }
         .overlay {
             if entries.isEmpty {
@@ -146,5 +103,48 @@ struct HistoryView: View {
                     .help("Show items deleted in the last 30 days")
             }
         }
+    }
+
+    /// Shows the entry that was asked for: everything that could hide it is turned off, then it is
+    /// scrolled to and marked for a moment.
+    private func reveal(_ proxy: ScrollViewProxy) async {
+        guard let id = focus.id, model.history.contains(where: { $0.id == id }) else { return }
+        let trashed = model.history.first { $0.id == id }?.deletedAt != nil
+        if !search.isEmpty { search = "" }
+        if filter != "__all__" { filter = "__all__" }
+        if showTrash != trashed { showTrash = trashed }
+        try? await Task.sleep(nanoseconds: 100_000_000)   // let the list show it first
+        withAnimation { proxy.scrollTo(id, anchor: .center) }
+        marked = id
+        try? await Task.sleep(nanoseconds: 1_600_000_000)
+        withAnimation(.easeOut(duration: 0.6)) { if marked == id { marked = nil } }
+    }
+
+    private var rows: some View {
+            ForEach(entries) { e in
+                HistoryRow(entry: e, inTrash: showTrash, search: search) { pendingDelete = e }
+                .id(e.id)
+                .listRowSeparator(.hidden)
+                .listRowBackground(RoundedRectangle(cornerRadius: 8)
+                    .fill(Color.accentColor.opacity(marked == e.id ? 0.15 : 0)).padding(.horizontal, 6))
+                .contextMenu {
+                    Button("Copy Result") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(e.output, forType: .string)
+                    }
+                    .disabled(e.output.isEmpty)
+                    Button(Speech.shared.playingId == "history-out-\(e.id)" ? "Stop Speaking" : "Speak Result") {
+                        Speech.shared.toggle(e.output, languageId: e.outputLanguageId, id: "history-out-\(e.id)")
+                    }
+                    .disabled(e.output.isEmpty)
+                    Divider()
+                    if showTrash {
+                        Button("Restore") { model.restoreHistory(id: e.id) }
+                        Button("Delete Forever…", role: .destructive) { pendingDelete = e }
+                    } else {
+                        Button("Move to Trash", role: .destructive) { model.trashHistory(id: e.id) }
+                    }
+                }
+            }
     }
 }
