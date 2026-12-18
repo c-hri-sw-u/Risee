@@ -67,7 +67,7 @@ enum OpenRouterSpeech {
             if model.id.contains("kokoro") { return kokoro != nil && v.prefix(1) == kokoro! ? 2 : 0 }
             if v.hasPrefix(code) { return 3 }
             let parts = v.split { !$0.isLetter && !$0.isNumber }.map(String.init)
-            return [parts.first, parts.last].contains { $0 == short || $0 == name } ? 2 : 0
+            return [parts.first, parts.last].contains { (p: String?) in p == short || p == name } ? 2 : 0
         }
         var best: (voice: String, score: Int)?
         for voice in model.voices {
