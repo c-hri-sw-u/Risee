@@ -677,7 +677,7 @@ struct ActionsPane: View {
                     EmojiField(text: Binding(
                         get: { model.action(id: action.id)?.icon ?? "" },
                         set: { icon in edit(action.id) { $0.icon = icon } }))
-                        .frame(width: 36, height: 28)
+                        .frame(width: 48, height: 28)   // macOS 27's rounder fields need room around the emoji
                         .help("Click to choose an emoji")
                 }
                 GridRow {
