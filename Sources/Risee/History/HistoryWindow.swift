@@ -68,8 +68,6 @@ struct HistoryView: View {
         }
     }
 
-    // The toolbar and search go on the outermost view. On the List inside the reader, macOS 27
-    // drew the toolbar buttons without their glass.
     var body: some View {
         ScrollViewReader { proxy in
             List { rows }.task(id: focus.token) { await reveal(proxy) }

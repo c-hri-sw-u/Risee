@@ -9,8 +9,12 @@ CONFIG=release
 # In a hidden folder, so that Spotlight and the list of apps show only the installed copy
 APP=.build/Risee.app
 
-swift build -c "$CONFIG"
-BIN_DIR=$(swift build -c "$CONFIG" --show-bin-path)
+# The newer "swiftbuild" build system (the default since Xcode 27) records macOS 14 as the SDK in the
+# app, so macOS 27 draws it the old way, without Liquid Glass. The native one records the real SDK.
+BUILD=(swift build -c "$CONFIG")
+if swift build --help 2>/dev/null | grep -q -- '--build-system'; then BUILD+=(--build-system native); fi
+"${BUILD[@]}"
+BIN_DIR=$("${BUILD[@]}" --show-bin-path)
 
 rm -rf .build/Risee.app
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Frameworks" "$APP/Contents/Resources/Licenses"
