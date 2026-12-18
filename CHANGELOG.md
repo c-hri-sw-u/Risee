@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.6
 
 - **The same words, saved more than once.** A word you saved several times, each time with a different other half, shows how many in the selection bubble and on its entries in History. Click the number to see them all together; the capsule at the top of History (or Esc) goes back to everything.
 
