@@ -32,7 +32,7 @@ struct ShortcutsPane: View {
                 KeyRow(keys: ["⌥", "↑"], or: ["⌥", "↓"], meaning: "Show the previous or next page of the ring.")
                 KeyRow(keys: ["↩"], meaning: "Open the chosen action. On a language, run it.")
                 KeyRow(keys: ["⇧", "↩"], meaning: "Start a new line in the text.")
-                KeyRow(keys: ["⎋"], meaning: "Go back a step. On the first ring, close the panel.")
+                KeyRow(keys: ["esc"], meaning: "Go back a step. On the first ring, close the panel.")
             } header: {
                 Text("In the quick panel")
             } footer: {
@@ -51,7 +51,11 @@ private struct KeyRow: View {
     let meaning: String
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        // A Form puts a row's label on the left and its content on the right; the text is kept
+        // next to the keys instead.
+        LabeledContent {
+            Text(meaning).frame(maxWidth: .infinity, alignment: .leading)
+        } label: {
             HStack(spacing: 4) {
                 caps(keys)
                 if !or.isEmpty {
@@ -60,8 +64,6 @@ private struct KeyRow: View {
                 }
             }
             .frame(width: 130, alignment: .leading)
-            Text(meaning)
-            Spacer(minLength: 0)
         }
         .accessibilityElement(children: .combine)
     }
@@ -80,7 +82,7 @@ private struct KeyRow: View {
     }
 }
 
-/// Shows a shortcut. Click it and type keys to change it; ⎋ cancels.
+/// Shows a shortcut. Click it and type keys to change it; Esc cancels.
 struct ShortcutRecorder: View {
     @Binding var shortcut: Shortcut
     let defaultValue: Shortcut
@@ -93,7 +95,7 @@ struct ShortcutRecorder: View {
                 Text(recording ? "Type a shortcut…" : shortcut.display)
                     .frame(minWidth: 110)
             }
-            .help(recording ? "Press ⎋ to cancel" : "Click to change")
+            .help(recording ? "Press Esc to cancel" : "Click to change")
             if !recording, shortcut != defaultValue {
                 Button { shortcut = defaultValue } label: { Image(systemName: "arrow.uturn.backward") }
                     .buttonStyle(.borderless)
