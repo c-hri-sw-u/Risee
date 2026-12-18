@@ -181,7 +181,7 @@ private struct PurposePage: View {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 64, height: 64)
                 .accessibilityHidden(true)
             PageTitle(title: "What will you use Risee for?",
-                      detail: "Select words anywhere on your Mac, press ⇧⌥Space, and run an action on them.\nChoose all that apply.")
+                      detail: "Select words anywhere on your Mac, press \(AppModel.shared.config.quickShortcut.display), and run an action on them.\nChoose all that apply.")
             LazyVGrid(columns: [GridItem(spacing: 12), GridItem()], spacing: 12) {
                 ForEach(Purpose.allCases) { purpose in
                     let on = state.purposes.contains(purpose)
@@ -325,7 +325,7 @@ private struct SetupPage: View {
     var body: some View {
         VStack(spacing: 28) {
             PageTitle(title: trusted && hasKey ? "You’re all set" : "Two things to set up",
-                      detail: trusted && hasKey ? "Select text anywhere and press ⇧⌥Space." : "Then select text anywhere and press ⇧⌥Space.")
+                      detail: trusted && hasKey ? "Select text anywhere and press \(AppModel.shared.config.quickShortcut.display)." : "Then select text anywhere and press \(AppModel.shared.config.quickShortcut.display).")
             VStack(spacing: 14) {
                 box {
                     InfoRow(symbol: "accessibility", title: "Allow Accessibility",

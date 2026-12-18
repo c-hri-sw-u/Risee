@@ -26,7 +26,7 @@ struct GeneralPane: View {
                         }
                     }
                 LabeledContent("Quick panel shortcut") {
-                    Text("⇧ ⌥ Space").foregroundStyle(.secondary)
+                    ShortcutRecorder(shortcut: $model.config.quickShortcut, defaultValue: .quickPanelDefault)
                 }
                 Toggle(isOn: $model.config.autoCopySelection) {
                     Text("Fill the quick panel with selected text")

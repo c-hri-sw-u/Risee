@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Settings → Shortcuts.** Change the shortcut that opens the quick panel (⇧⌥Space) if another app uses it. Risee warns when macOS or another app already has the one you pick. The page also lists the keys that work inside the quick panel: ⌥ + arrows, Return and Esc.
+
 ## 1.0.4
 
 - **A welcome for new users.** Risee asks what you will use it for and which languages you need, and says where your data is. Then a short tour with sample text goes through translating, highlighting matching words, saving them and finding them in History. It needs no key and sends nothing. The last page helps with the two things to set up: Accessibility and an API key. See it again from Settings → General.

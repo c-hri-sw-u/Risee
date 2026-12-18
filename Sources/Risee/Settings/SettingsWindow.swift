@@ -5,11 +5,12 @@ import SwiftUI
 @MainActor
 final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     enum Pane: String, CaseIterable {
-        case general, actions, languages, apiKeys
+        case general, shortcuts, actions, languages, apiKeys
 
         var title: String {
             switch self {
             case .general: return "General"
+            case .shortcuts: return "Shortcuts"
             case .actions: return "Actions"
             case .languages: return "Languages"
             case .apiKeys: return "API Keys"
@@ -19,6 +20,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         var symbol: String {
             switch self {
             case .general: return "gear"   // the one macOS puts on "Settings…" in menus
+            case .shortcuts: return "keyboard"
             case .actions: return "wand.and.stars"
             case .languages: return "globe"
             case .apiKeys: return "key"
@@ -59,6 +61,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         switch pane {
         case .general: vc = NSHostingController(rootView: GeneralPane(eyeToggle: { [weak self] in self?.eyeToggle($0) },
                                                                          showWelcome: { [weak self] in self?.showWelcome() }))
+        case .shortcuts: vc = NSHostingController(rootView: ShortcutsPane())
         case .actions: vc = NSHostingController(rootView: ActionsPane())
         case .languages: vc = NSHostingController(rootView: LanguagesPane())
         case .apiKeys: vc = NSHostingController(rootView: APIKeysPane())

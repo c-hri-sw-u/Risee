@@ -11,6 +11,7 @@ final class HotKey {
     private let id: UInt32
 
     /// keyCode: virtual key code (e.g. kVK_Space). modifiers: Carbon flags (shiftKey | optionKey ...).
+    /// Nil when the system refuses the combination, e.g. because another app already has it.
     init?(keyCode: Int, modifiers: Int, action: @escaping () -> Void) {
         self.action = action
         self.id = HotKey.nextId
@@ -23,21 +24,28 @@ final class HotKey {
                               nil, MemoryLayout<EventHotKeyID>.size, nil, &hkID)
             if let hk = HotKey.registry[hkID.id] {
                 DispatchQueue.main.async { hk.action() }
+                return noErr
             }
-            return noErr
+            return OSStatus(eventNotHandledErr)
         }, 1, &spec, nil, &handler)
         guard status == noErr else { return nil }
 
         let hkID = EventHotKeyID(signature: OSType(0x5253_4545), id: id) // 'RSEE'
         let reg = RegisterEventHotKey(UInt32(keyCode), UInt32(modifiers), hkID,
                                       GetApplicationEventTarget(), 0, &ref)
-        guard reg == noErr else { return nil }
+        guard reg == noErr else {
+            invalidate()
+            return nil
+        }
         HotKey.registry[id] = self
     }
 
-    deinit {
+    /// Gives the combination back to the system. The registry keeps a hotkey alive until then.
+    func invalidate() {
         if let ref { UnregisterEventHotKey(ref) }
         if let handler { RemoveEventHandler(handler) }
+        ref = nil
+        handler = nil
         HotKey.registry[id] = nil
     }
 }
