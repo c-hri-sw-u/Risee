@@ -485,9 +485,9 @@ enum TextTint {
     static let background = NSColor(name: nil) { a in
         NSColor.systemYellow.withAlphaComponent(a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0.38 : 0.5)
     }
-    /// Behind words saved to History before: softer, and a different colour from the matches.
+    /// Behind words saved to History before: the same marker, paler than a match.
     static let known = NSColor(name: nil) { a in
-        NSColor.systemBlue.withAlphaComponent(a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0.32 : 0.16)
+        NSColor.systemYellow.withAlphaComponent(a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0.16 : 0.2)
     }
     /// The bubble is dark in light mode and light in dark mode.
     static let on = NSColor(name: nil) { a in

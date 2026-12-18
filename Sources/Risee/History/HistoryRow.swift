@@ -16,7 +16,7 @@ struct HistoryRow: View {
                 Text(Date(timeIntervalSince1970: entry.createdAt / 1000), format: .relative(presentation: .named))
                     .foregroundStyle(.tertiary)
                 if entry.savedFromSelection == true {
-                    Image(systemName: "bookmark.fill").foregroundStyle(Color.accentColor)
+                    Image(systemName: "bookmark.fill").foregroundStyle(Color(nsColor: .systemYellow))
                         .help("Saved from selection").accessibilityLabel("Saved from selection")
                 }
                 Spacer()
