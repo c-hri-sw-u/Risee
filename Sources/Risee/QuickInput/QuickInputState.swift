@@ -57,7 +57,7 @@ final class QuickInputState {
     @ObservationIgnored var onPinChange: (Bool) -> Void = { _ in }
     @ObservationIgnored var onOpenSettings: (String) -> Void = { _ in }
     /// Opens History at the entry with this id.
-    @ObservationIgnored var onOpenHistory: (String) -> Void = { _ in }
+    @ObservationIgnored var onOpenHistory: (HistoryTarget) -> Void = { _ in }
     private let knownWords = KnownWords()
 
     @ObservationIgnored private var task: Task<Void, Never>?

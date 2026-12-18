@@ -7,6 +7,9 @@ struct HistoryRow: View {
     let inTrash: Bool
     /// What History is searching for, marked in the text.
     var search = ""
+    /// Other saved entries have the same words, each with its own other half: which words, and how many in all.
+    var same: (words: String, count: Int)? = nil
+    var showSame: (String) -> Void = { _ in }
     let askToDelete: () -> Void
     private var model: AppModel { .shared }
 
@@ -20,6 +23,9 @@ struct HistoryRow: View {
                 if entry.savedFromSelection == true {
                     Image(systemName: "bookmark.fill").foregroundStyle(Color(nsColor: .systemYellow))
                         .help("Saved from selection").accessibilityLabel("Saved from selection")
+                }
+                if let same {
+                    SameCount(count: same.count, words: same.words) { showSame(same.words) }
                 }
                 Spacer()
                 if inTrash {
@@ -151,5 +157,36 @@ private struct RowButton: View {
         .buttonStyle(.plain)
         .help(help).accessibilityLabel(help)
         .onHover { hover = $0 }
+    }
+}
+
+/// How many saved entries have the same words. Click to see them together.
+struct SameCount: View {
+    let count: Int
+    let words: String
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        let help = "“\(KnownWordsLine.line(words))” is saved \(count) times. Click to see them together."
+        Button(action: action) {
+            Text("\(count)").font(.caption2.weight(.semibold)).monospacedDigit()
+                .foregroundStyle(hover ? Color.primary : Color.secondary)
+                .padding(.horizontal, 6).frame(minWidth: 18, minHeight: 15)
+                .background(Capsule().fill(Color(nsColor: .systemYellow).opacity(hover ? 0.45 : 0.28)))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(help).accessibilityLabel(help)
+        .onHover { hover = $0 }
+    }
+}
+
+/// Words on one line, for labels.
+enum KnownWordsLine {
+    static func line(_ text: String, max: Int = 40) -> String {
+        let one = text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }.joined(separator: " ")
+        return one.count > max ? String(one.prefix(max - 1)) + "…" : one
     }
 }

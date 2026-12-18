@@ -27,8 +27,8 @@ final class HistoryWindowController: NSWindowController {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    /// Opens History, scrolled to the entry with `focus` if given.
-    func show(focus: String? = nil) {
+    /// Opens History, at the entry or the words in `focus` if given.
+    func show(focus: HistoryTarget? = nil) {
         if let focus { HistoryFocus.shared.request(focus) }
         NSApp.activate(ignoringOtherApps: true)
         showWindow(nil)
@@ -36,16 +36,22 @@ final class HistoryWindowController: NSWindowController {
     }
 }
 
-/// The entry History should scroll to and mark, asked for from outside the window.
+/// What History is opened at: one entry, scrolled to and marked, or every entry saved with the same words.
+enum HistoryTarget: Equatable {
+    case entry(String)
+    case words(String)
+}
+
+/// The entry or words History should show, asked for from outside the window.
 @MainActor
 @Observable
 final class HistoryFocus {
     static let shared = HistoryFocus()
-    private(set) var id: String?
+    private(set) var target: HistoryTarget?
     /// Changes with every request, so the same entry can be asked for again.
     private(set) var token = 0
-    func request(_ id: String) {
-        self.id = id
+    func request(_ target: HistoryTarget) {
+        self.target = target
         token += 1
     }
 }
@@ -58,9 +64,12 @@ struct HistoryView: View {
     @State private var filter: String = "__all__"
     @State private var showTrash = false
     @State private var pendingDelete: HistoryEntry?
+    /// Showing only the entries saved with these words. Apart from the search: left with the capsule at the top.
+    @State private var group: String?
 
     private var entries: [HistoryEntry] {
-        model.history.filter { e in
+        if let group { return SavedWords.entries(with: group, in: model.history) }
+        return model.history.filter { e in
             (showTrash ? e.deletedAt != nil : e.deletedAt == nil)
                 && (filter == "__all__" || (filter == "__saved__" ? e.savedFromSelection == true : e.processId == filter))
                 && (search.isEmpty || e.input.localizedCaseInsensitiveContains(search)
@@ -70,7 +79,10 @@ struct HistoryView: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-            List { rows }.task(id: focus.token) { await reveal(proxy) }
+            List { rows }
+                .safeAreaInset(edge: .top) { if let group { backCapsule(group) } }
+                .task(id: focus.token) { await reveal(proxy) }
+                .onChange(of: group) { if let id = entries.first?.id { proxy.scrollTo(id, anchor: .top) } }
         }
         .overlay {
             if entries.isEmpty {
@@ -87,6 +99,9 @@ struct HistoryView: View {
             Text("You can't undo this.")
         }
         .searchable(text: $search, placement: .toolbar)
+        .onChange(of: search) { if !search.isEmpty { group = nil } }
+        .onChange(of: filter) { if filter != "__all__" { group = nil } }
+        .onChange(of: showTrash) { if showTrash { group = nil } }
         .toolbar {
             ToolbarItem {
                 Picker("Action", selection: $filter) {
@@ -103,10 +118,43 @@ struct HistoryView: View {
         }
     }
 
-    /// Shows the entry that was asked for: everything that could hide it is turned off, then it is
-    /// scrolled to and marked for a moment.
+    /// Back to all of History from the entries saved with the same words.
+    private func backCapsule(_ words: String) -> some View {
+        Button { withAnimation { group = nil } } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.left").font(.system(size: 11, weight: .semibold))
+                Text("All History")
+                Text("·").foregroundStyle(.tertiary)
+                Text("“\(KnownWordsLine.line(words))” \(entries.count)×").foregroundStyle(.secondary).lineLimit(1)
+            }
+            .padding(.horizontal, 6)
+        }
+        .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large)
+        .keyboardShortcut(.cancelAction)
+        .help("Show all of History again (Esc)")
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity)
+    }
+
+    /// Shows what was asked for: an entry is scrolled to and marked for a moment, words show every entry
+    /// saved with them. Everything that could hide them is turned off first.
     private func reveal(_ proxy: ScrollViewProxy) async {
-        guard let id = focus.id, model.history.contains(where: { $0.id == id }) else { return }
+        switch focus.target {
+        case .words(let words)?:
+            if !search.isEmpty { search = "" }
+            if filter != "__all__" { filter = "__all__" }
+            if showTrash { showTrash = false }
+            group = words
+            return
+        case .entry(let id)?:
+            await reveal(id, proxy)
+        case nil: return
+        }
+    }
+
+    private func reveal(_ id: String, _ proxy: ScrollViewProxy) async {
+        guard model.history.contains(where: { $0.id == id }) else { return }
+        if group != nil { group = nil }
         let trashed = model.history.first { $0.id == id }?.deletedAt != nil
         if !search.isEmpty { search = "" }
         if filter != "__all__" { filter = "__all__" }
@@ -118,9 +166,30 @@ struct HistoryView: View {
         withAnimation(.easeOut(duration: 0.6)) { if marked == id { marked = nil } }
     }
 
+    /// The half of a saved entry that other saved entries have too, and how many have it. The one more
+    /// entries share if both are.
+    private func same(_ e: HistoryEntry, _ counts: [String: Int]) -> (words: String, count: Int)? {
+        guard e.savedFromSelection == true, e.deletedAt == nil, group == nil else { return nil }
+        let halves = [e.input, e.output].map { ($0, counts[SavedWords.fold($0)] ?? 0) }
+        guard let best = halves.max(by: { $0.1 < $1.1 }), best.1 > 1 else { return nil }
+        return (best.0.trimmingCharacters(in: .whitespacesAndNewlines), best.1)
+    }
+
+    private func row(_ e: HistoryEntry, _ counts: [String: Int]) -> HistoryRow {
+        HistoryRow(entry: e, inTrash: showTrash, search: search, same: same(e, counts),
+                   showSame: { words in showGroup(words) }, askToDelete: { pendingDelete = e })
+    }
+
+    private func showGroup(_ words: String) {
+        search = ""
+        filter = "__all__"
+        withAnimation { group = words }
+    }
+
     private var rows: some View {
-            ForEach(entries) { e in
-                HistoryRow(entry: e, inTrash: showTrash, search: search) { pendingDelete = e }
+            let counts = SavedWords.counts(model.history)
+            return ForEach(entries) { e in
+                row(e, counts)
                 .id(e.id)
                 .listRowSeparator(.hidden)
                 .listRowBackground(RoundedRectangle(cornerRadius: 8)

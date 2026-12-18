@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.6
+
+- **The same words, saved more than once.** A word you saved several times, each time with a different other half, shows how many in the selection bubble and on its entries in History. Click the number to see them all together; the capsule at the top of History (or Esc) goes back to everything.
+
 ## 1.0.5
 
 - **Words you saved before are marked.** In the quick panel, a word or phrase you once saved to History with the bookmark gets a pale yellow background, lighter than a highlighted match, wherever it shows up again, in the input or the result. Select it, and the bubble shows on its left what it was paired with in History. Click that to open History at the entry.
