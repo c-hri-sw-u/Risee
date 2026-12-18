@@ -322,20 +322,6 @@ final class QuickInputState {
 
     enum Key { case enter, escape, optionLeft, optionRight, optionUp, optionDown }
 
-    /// ⌥ + an arrow key, with no other modifier, moves through the rings. Returns true when used.
-    func handleArrow(_ event: NSEvent) -> Bool {
-        let flags = event.modifierFlags.intersection([.option, .shift, .command, .control])
-        guard flags == .option else { return false }
-        switch event.keyCode {
-        case 123: handle(.optionLeft)
-        case 124: handle(.optionRight)
-        case 125: handle(.optionDown)
-        case 126: handle(.optionUp)
-        default: return false
-        }
-        return true
-    }
-
     func handle(_ key: Key) {
         if demo != nil {
             switch key {
