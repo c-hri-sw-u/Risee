@@ -5,6 +5,8 @@ import SwiftUI
 struct HistoryRow: View {
     let entry: HistoryEntry
     let inTrash: Bool
+    /// What History is searching for, marked in the text.
+    var search = ""
     let askToDelete: () -> Void
     private var model: AppModel { .shared }
 
@@ -16,7 +18,7 @@ struct HistoryRow: View {
                 Text(Date(timeIntervalSince1970: entry.createdAt / 1000), format: .relative(presentation: .named))
                     .foregroundStyle(.tertiary)
                 if entry.savedFromSelection == true {
-                    Image(systemName: "bookmark.fill").foregroundStyle(Color.accentColor)
+                    Image(systemName: "bookmark.fill").foregroundStyle(Color(nsColor: .systemYellow))
                         .help("Saved from selection").accessibilityLabel("Saved from selection")
                 }
                 Spacer()
@@ -32,7 +34,7 @@ struct HistoryRow: View {
             }
             .font(.caption)
             ForEach([true, false], id: \.self) { input in
-                HistoryBox(text: input ? entry.input : entry.output,
+                HistoryBox(text: input ? entry.input : entry.output, search: search,
                            language: input ? entry.inputLanguageId : entry.outputLanguageId,
                            speechId: "history-\(input ? "in" : "out")-\(entry.id)", canEdit: !inTrash,
                            onEdit: { model.editHistory(id: entry.id, input: input, text: $0) },
@@ -45,6 +47,7 @@ struct HistoryRow: View {
 
 private struct HistoryBox: View {
     let text: String
+    let search: String
     let language: String?
     let speechId: String
     let canEdit: Bool
@@ -53,6 +56,20 @@ private struct HistoryBox: View {
     @State private var picking = false
     @State private var copied = false
     @State private var editing = false
+
+    /// The text with every place it contains the search tinted, as in the quick panel.
+    static func marked(_ text: String, _ search: String) -> AttributedString {
+        var result = AttributedString(text)
+        let words = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return result }
+        var from = text.startIndex
+        while let r = text.range(of: words, options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
+                                 range: from..<text.endIndex, locale: .current), !r.isEmpty {
+            if let a = Range(r, in: result) { result[a].backgroundColor = Color(nsColor: TextTint.background) }
+            from = r.upperBound
+        }
+        return result
+    }
 
     private static let languages = Language.all.map { SearchItem(id: $0.id, title: $0.label, detail: $0.englishName) }
 
@@ -66,7 +83,7 @@ private struct HistoryBox: View {
                     .contentShape(Rectangle())
                     .onTapGesture { if canEdit { editing = true } }
             } else {
-                Text(text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                Text(Self.marked(text, search)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: 2) {
                 Button { picking = true } label: {

@@ -96,7 +96,7 @@ enum TextMatch {
     }
 
     /// "art" in "start" is not the word that was meant. Chinese and Japanese have no spaces to go by.
-    private static func isWhole(_ r: NSRange, in s: NSString) -> Bool {
+    static func isWhole(_ r: NSRange, in s: NSString) -> Bool {
         func joins(_ a: Int, _ b: Int) -> Bool {
             guard a >= 0, b < s.length else { return false }
             func letter(_ i: Int) -> Bool {

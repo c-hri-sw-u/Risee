@@ -319,7 +319,8 @@ private struct TextBox: View {
                             focusToken: focusToken, selectAllOnFocus: selectAllOnFocus,
                             placeholder: placeholder ?? "", placeholderColor: NSColor(palette.placeholder),
                             onKey: onKey, onBlur: onBlur,
-                            isEditable: isEditable, side: side, highlights: bubble.highlights(in: side), dropsSelection: bubble.isStale(side),
+                            isEditable: isEditable, side: side, highlights: bubble.highlights(in: side),
+                            known: bubble.owner?.known(in: side).map(\.range) ?? [], dropsSelection: bubble.isStale(side),
                             onSelect: { bubble.select($0) },
                             onScrollSelection: { if bubble.selection != nil { bubble.select($0) } })
                 .mask(ScrollFade(hidden: hidden))

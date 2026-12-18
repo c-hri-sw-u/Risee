@@ -37,6 +37,7 @@ final class QuickInputController: NSObject, NSWindowDelegate {
     private var dragger = WindowDragger(window: nil)
 
     var openSettings: (String) -> Void = { _ in }
+    var openHistory: (String) -> Void = { _ in }
 
     /// Called when the panel is closed during the tour.
     var onDemoClosed: () -> Void = {}
@@ -52,6 +53,7 @@ final class QuickInputController: NSObject, NSWindowDelegate {
             self.hide()
         }
         state.onOpenSettings = { [weak self] pane in self?.openSettings(pane) }
+        state.onOpenHistory = { [weak self] id in self?.openHistory(id) }
     }
 
     private func makePanel() -> FloatingPanel {
