@@ -5,7 +5,7 @@ const ic = (name, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-
 const lights = '<span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>';
 
 // Settings: a preferences window with toolbar tabs (SettingsWindow.swift)
-const tabs = (active) => `<div class="prefs-tabs">${[['gear', 'General'], ['wand', 'Actions'], ['globe', 'Languages'], ['key', 'API Keys']]
+const tabs = (active) => `<div class="prefs-tabs">${[['gear', 'General'], ['keyboard', 'Shortcuts'], ['wand', 'Actions'], ['globe', 'Languages'], ['key', 'API Keys']]
   .map(([i, t]) => `<span class="${t === active ? 'on' : ''}">${ic(i)}${t}</span>`).join('')}</div>`;
 
 export function actionsWindow() {

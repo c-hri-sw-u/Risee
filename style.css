@@ -362,6 +362,7 @@ footer { max-width: 1200px; margin: 0 auto; padding: 0 32px 48px; display: flex;
 .sel-bubble.below i { bottom: auto; top: -5px; border-top: 0; border-bottom: 5px solid #1A1A1A; }
 .box span { user-select: text; cursor: text; }
 .box mark.match { background: rgba(255,204,0,.5); color: inherit; border-radius: 2px; }
+.box mark.known { background: rgba(255,204,0,.2); color: inherit; border-radius: 2px; }
 .box span::selection, .box mark::selection { background: #B4D5FE; }
 .card i .bm { display: block; width: 7px; height: 7px; margin-top: 2px; fill: var(--index); stroke: none; }
 
@@ -406,6 +407,7 @@ footer { max-width: 1200px; margin: 0 auto; padding: 0 32px 48px; display: flex;
   .box { background: rgba(26,26,26,.933); border-color: rgba(60,60,60,.2); box-shadow: 0 0 10px rgba(0,0,0,.35); color: #F0F0F0; }
   .box span::selection, .box mark::selection { background: #3F638B; }
   .box mark.match { background: rgba(255,204,0,.38); }
+  .box mark.known { background: rgba(255,204,0,.16); }
   :is(.qp-rings, .pick-chain) [fill="#FFFFFF"], :is(.qp-rings, .pick-chain) [fill="#fff"] { fill: #1A1A1A; }
   :is(.qp-rings, .pick-chain) [stroke="#FFFFFF"], :is(.qp-rings, .pick-chain) [stroke="#fff"] { stroke: #1A1A1A; }
   :is(.qp-rings, .pick-chain) [fill="#333333"], :is(.qp-rings, .pick-chain) [fill="#333"] { fill: #BBBBBB; }

@@ -679,11 +679,25 @@ if (matchDemo) {
   let act = 0, lng = 0, wantLng = 0, scene = sceneOf(0, 0), sel = null, auto = 0, at = 0, touched = false, visible = false;
   const memory = new Map();
   const chunksOf = (side) => side === 'in' ? scene.src : scene.res;
+  // A word saved to History before, tinted pale yellow wherever it comes back, as in the app (KnownWords.swift).
+  // The same word in the original on every page keeps it simple.
+  const KNOWN = 'nowhere';
+  const withKnown = (side, t) => {
+    const i = side === 'in' ? t.indexOf(KNOWN) : -1;
+    if (i < 0) return [t];
+    const m = document.createElement('mark'); m.className = 'known'; m.title = 'Saved to History before'; m.textContent = KNOWN;
+    return [t.slice(0, i), m, t.slice(i + KNOWN.length)].filter((x) => x !== '');
+  };
   const paint = (side, ids) => {
     const cs = chunksOf(side), span = spans[side];
-    if (!ids || !ids.size) { span.textContent = flat(cs); return; }
     span.innerHTML = '';
-    for (const c of cs) { const t = typeof c === 'string' ? c : c[0]; if (typeof c !== 'string' && ids.has(c[1])) { const m = document.createElement('mark'); m.className = 'match'; m.textContent = t; span.append(m); } else span.append(t); }
+    for (const c of cs) { const t = typeof c === 'string' ? c : c[0]; if (typeof c !== 'string' && ids?.has(c[1])) { const m = document.createElement('mark'); m.className = 'match'; m.textContent = t; span.append(m); } else span.append(...withKnown(side, t)); }
+  };
+  // The text node and offset at a character offset in a box, now that a box can hold marks
+  const nodeAt = (span, n) => {
+    const w = document.createTreeWalker(span, NodeFilter.SHOW_TEXT);
+    for (let node = w.nextNode(); node; node = w.nextNode()) { if (n <= node.length) return [node, n]; n -= node.length; }
+    return [span, span.childNodes.length];
   };
   const matched = (side, ids) => chunksOf(side).filter((c) => typeof c !== 'string' && ids.has(c[1])).map((c) => c[0]).join(scene.lang === 'zh' && side === 'out' ? '' : ' … ');
   const hide = () => { mb.hidden = true; sel = null; paint('in'); paint('out'); };
@@ -760,7 +774,7 @@ if (matchDemo) {
   const select = (text) => {   // as a visitor would: select it, then press Highlight
     const span = spans.in; paint('in');
     const s = span.textContent.indexOf(text), r = document.createRange();
-    r.setStart(span.firstChild, s); r.setEnd(span.firstChild, s + text.length);
+    r.setStart(...nodeAt(span, s)); r.setEnd(...nodeAt(span, s + text.length));
     show('in', s, s + text.length, r.getBoundingClientRect());
     const g = getSelection(); g.removeAllRanges(); g.addRange(r);
     setTimeout(() => { if (!touched && sel) { memory.delete(sel.key); highlight(); } }, 700);
