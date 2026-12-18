@@ -319,6 +319,7 @@ struct AppConfig: Codable {
     var nativeLanguage: String = "chineseSimplified"
     var targetLanguages: [String] = ["english"]
     var autoCopySelection: Bool = true
+    var quickShortcut: Shortcut = .quickPanelDefault
 
     var eyeVisible: Bool = true
     var eyeEntryLimit: Int = 5
@@ -346,6 +347,7 @@ struct AppConfig: Codable {
         nativeLanguage = (try? c.decode(String.self, forKey: .nativeLanguage)) ?? d.nativeLanguage
         targetLanguages = (try? c.decode([String].self, forKey: .targetLanguages)) ?? d.targetLanguages
         autoCopySelection = (try? c.decode(Bool.self, forKey: .autoCopySelection)) ?? d.autoCopySelection
+        quickShortcut = (try? c.decode(Shortcut.self, forKey: .quickShortcut)) ?? d.quickShortcut
         eyeVisible = (try? c.decode(Bool.self, forKey: .eyeVisible)) ?? d.eyeVisible
         eyeEntryLimit = (try? c.decode(Int.self, forKey: .eyeEntryLimit)) ?? d.eyeEntryLimit
         eyeToolbarCollapsed = (try? c.decode(Bool.self, forKey: .eyeToolbarCollapsed)) ?? d.eyeToolbarCollapsed

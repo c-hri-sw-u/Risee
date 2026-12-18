@@ -40,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var tour: Tour = Tour(quick: quickInput, eye: eye, menuIcon: { [weak self] in self?.statusItem.button?.window?.frame },
                                  onEnd: { [weak self] in self?.welcome.show(.setup) })
 
+    private var quickMenuItem: NSMenuItem!
     private var eyeMenuItem: NSMenuItem!
     private var setupMenuItem: NSMenuItem!
     private var updateMenuItem: NSMenuItem!
@@ -53,10 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         applyAppearance()
         observeAppearance()
 
-        hotKey = HotKey(keyCode: kVK_Space, modifiers: shiftKey | optionKey) { [weak self] in
-            guard let self else { return }
-            self.quickInput.toggleAtCursor(autoCopy: self.model.config.autoCopySelection)
-        }
+        watchHotKey()
 
         observeUse()
         Updates.shared.start(busy: inUse.eraseToAnyPublisher())
@@ -67,6 +65,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if model.config.eyeVisible {
             eye.show()
         }
+    }
+
+    // MARK: Quick panel shortcut
+
+    private var appliedHotKey: (shortcut: Shortcut, paused: Bool)?
+
+    /// Registers the shortcut again whenever it changes in Settings.
+    private func watchHotKey() {
+        let (shortcut, paused) = withObservationTracking {
+            (model.config.quickShortcut, model.hotKeyPaused)
+        } onChange: {
+            DispatchQueue.main.async { [weak self] in self?.watchHotKey() }
+        }
+        guard appliedHotKey?.shortcut != shortcut || appliedHotKey?.paused != paused else { return }
+        appliedHotKey = (shortcut, paused)
+
+        hotKey?.invalidate()
+        hotKey = nil
+        quickMenuItem?.keyEquivalent = shortcut.keyEquivalent
+        quickMenuItem?.keyEquivalentModifierMask = shortcut.flags
+        guard !paused else { return }
+        hotKey = HotKey(keyCode: shortcut.keyCode, modifiers: shortcut.carbonModifiers) { [weak self] in
+            guard let self else { return }
+            self.quickInput.toggleAtCursor(autoCopy: self.model.config.autoCopySelection)
+        }
+        let failed = hotKey == nil
+        if model.hotKeyFailed != failed { model.hotKeyFailed = failed }
     }
 
     private func welcomeClosed() {
@@ -133,9 +158,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let menu = NSMenu()
         menu.delegate = self
 
-        let quick = NSMenuItem(title: "Open Quick Panel", action: #selector(openQuickPanel), keyEquivalent: " ")
-        quick.keyEquivalentModifierMask = [.shift, .option]
-        menu.addItem(quick)
+        let shortcut = model.config.quickShortcut
+        quickMenuItem = NSMenuItem(title: "Open Quick Panel", action: #selector(openQuickPanel), keyEquivalent: shortcut.keyEquivalent)
+        quickMenuItem.keyEquivalentModifierMask = shortcut.flags
+        menu.addItem(quickMenuItem)
 
         eyeMenuItem = NSMenuItem(title: "Hide Eye Panel", action: #selector(toggleEye), keyEquivalent: "")
         menu.addItem(eyeMenuItem)

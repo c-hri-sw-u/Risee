@@ -12,6 +12,11 @@ final class AppModel {
     var actions: [Action] { didSet { save(actions, to: "actions") } }
     var history: [HistoryEntry] { didSet { save(history.filter { !$0.isDemo }, to: "history") } }
 
+    /// The quick panel shortcut is let go while a new one is being typed in Settings.
+    var hotKeyPaused = false
+    /// The system refused the quick panel shortcut, usually because another app has it.
+    var hotKeyFailed = false
+
     @ObservationIgnored private let directory: URL
 
     private init() {
