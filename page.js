@@ -668,14 +668,17 @@ if (matchDemo) {
   const tools = inBox.querySelector('b').outerHTML;   // speak and copy, as on the panel's boxes
   matchDemo.innerHTML = `<div class="mrows">${row('langs', 'Language', LANGS.map((l) => l[0]), 'l', [66, 92, 74], [70, 88, 64])}${row('acts', 'Action', ACTS, 'a', [104, 78, 96], [86, 108, 80])}</div>`
     + `<div class="mpanel"><div class="box mbox in"><span></span>${tools}</div><div class="box mbox out"><span></span>${tools}</div></div>`
-    + `<div class="mfoot"><div class="act-history">${document.querySelector('.act-history svg')?.outerHTML || ''}History<b>0</b></div></div>`
+    + `<div class="mfoot"><div class="act-history">${document.querySelector('.act-history svg')?.outerHTML || ''}History<b>1</b></div></div>`
     + `<p class="hint">Select any words in either box</p>`;
   const mb = document.createElement('div');
-  mb.className = 'sel-bubble'; mb.hidden = true; mb.innerHTML = bubble.innerHTML;
+  mb.className = 'sel-bubble'; mb.hidden = true;
+  // When the selection is the word saved to History before, the bubble starts with what it was paired with
+  // there (SelectionBubble.swift, KnownPart); in the app a click opens History at it
+  mb.innerHTML = `<button type="button" class="kn" hidden title="In History: 无处&#10;Click to open it there."><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg><span lang="zh">无处</span></button><span class="kn-sep" hidden></span>` + bubble.innerHTML;
   matchDemo.append(mb);
   const spans = { in: matchDemo.querySelector('.mbox.in span'), out: matchDemo.querySelector('.mbox.out span') };
   const hist = matchDemo.querySelector('.act-history'), histCount = hist.querySelector('b');
-  let kept = 0;
+  let kept = 1;   // the tinted word is already in History
   let act = 0, lng = 0, wantLng = 0, scene = sceneOf(0, 0), sel = null, auto = 0, at = 0, touched = false, visible = false;
   const memory = new Map();
   const chunksOf = (side) => side === 'in' ? scene.src : scene.res;
@@ -708,6 +711,9 @@ if (matchDemo) {
     sel = { side, s, e, ids, key, text };
     paint(side === 'in' ? 'out' : 'in', mem.hl ? ids : null);
     mb.querySelector('.note').hidden = true;
+    const k = flat(scene.src).indexOf(KNOWN), bare = text.replace(/^[\s\p{P}]+|[\s\p{P}]+$/gu, '');
+    const known = side === 'in' && k >= 0 && ((s >= k && e <= k + KNOWN.length) || (bare === KNOWN && s <= k && e >= k + KNOWN.length));
+    mb.querySelector('.kn').hidden = mb.querySelector('.kn-sep').hidden = !known;
     mb.querySelector('.hl').classList.toggle('on', !!mem.hl);
     mb.querySelector('.save').classList.toggle('on', !!mem.row);
     mb.hidden = false;
@@ -757,14 +763,21 @@ if (matchDemo) {
   mb.addEventListener('mousedown', (e) => e.preventDefault());
   mb.querySelector('.hl').addEventListener('click', () => { touched = true; clearInterval(auto); highlight(); });
   mb.querySelector('.save').addEventListener('click', () => { touched = true; clearInterval(auto); save(); });
+  mb.querySelector('.kn').addEventListener('click', () => {   // here the History pill answers
+    touched = true; clearInterval(auto);
+    if (!reduced()) hist.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }], { duration: 400 });
+  });
   mb.querySelector('.say').addEventListener('click', () => {
     if (!sel || !('speechSynthesis' in window)) return;
     const u = new SpeechSynthesisUtterance(sel.text); u.lang = sel.side === 'in' || scene.lang === 'en' ? 'en-US' : 'zh-CN';
     speechSynthesis.cancel(); speechSynthesis.speak(u);
   });
   matchDemo.addEventListener('mousedown', (e) => { if (mb.contains(e.target)) return; touched = true; clearInterval(auto); hide(); });
-  matchDemo.addEventListener('mouseup', () => setTimeout(() => {
-    const s = getSelection(); if (!s.rangeCount || s.isCollapsed) return;
+  matchDemo.addEventListener('mouseup', (ev) => setTimeout(() => {
+    const s = getSelection();
+    const kw = ev.target.closest?.('.mbox.in mark.known');   // a click on the tinted word selects it
+    if (kw && (!s.rangeCount || s.isCollapsed)) { const r = document.createRange(); r.selectNodeContents(kw); s.removeAllRanges(); s.addRange(r); }
+    if (!s.rangeCount || s.isCollapsed) return;
     const r = s.getRangeAt(0);
     const side = ['in', 'out'].find((k) => spans[k].contains(r.startContainer) && spans[k].contains(r.endContainer));
     if (!side) return;

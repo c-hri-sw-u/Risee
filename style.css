@@ -358,6 +358,11 @@ footer { max-width: 1200px; margin: 0 auto; padding: 0 32px 48px; display: flex;
 .sel-bubble svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .sel-bubble .save.on svg { fill: currentColor; }
 .sel-bubble .note { padding: 0 8px 0 0; opacity: .75; }
+.sel-bubble button.kn { width: auto; gap: 4px; padding: 0 6px; font: 400 11px var(--sans); opacity: .8; white-space: nowrap; }
+.sel-bubble button.kn:hover { opacity: 1; }
+.sel-bubble button.kn svg { width: 11px; height: 11px; stroke-width: 2.4; }
+.sel-bubble .kn-sep { width: 1px; height: 14px; margin-left: 5px; background: currentColor; opacity: .25; }
+.match-demo .mbox.in mark.known { cursor: pointer; }
 .sel-bubble i { position: absolute; left: 50%; bottom: -5px; margin-left: -6px; border: 6px solid transparent; border-bottom: 0; border-top: 5px solid #1A1A1A; }
 .sel-bubble.below i { bottom: auto; top: -5px; border-top: 0; border-bottom: 5px solid #1A1A1A; }
 .box span { user-select: text; cursor: text; }
